@@ -105,19 +105,32 @@ def _parse_eval(eval_json: str | None) -> EvaluationRecord | None:
     return EvaluationRecord.model_validate_json(eval_json)
 
 
-def _dedup_capped(items: list[str], max_items: int) -> list[str]:
-    """Case-insensitive dedup, preserving first-seen order, then capped
-    (§13.4) -- mirrors qa_records' implicit rowid ordering used elsewhere
-    in the project for stable, deterministic output."""
+def _round_robin_capped(groups: list[list[str]], max_items: int) -> list[str]:
+    """Pick up to `max_items` findings spread across questions (Phase 28,
+    docs/system-design/33-phase-28-log-and-report-fixes-design.md §33.3).
+
+    `groups` holds one list of findings per question, in question order.
+    The first finding of each question is taken first, then the second of
+    each, and so on, skipping case-insensitive duplicates. Taking findings
+    in plain question order let the first few questions fill the whole cap,
+    so a report on a session with 12 wrong answers described only 3 of them.
+    Within one question the order is unchanged.
+    """
     seen: set[str] = set()
     result: list[str] = []
-    for item in items:
-        key = item.strip().lower()
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        result.append(item.strip())
-    return result[:max_items]
+    depth = 0
+    while len(result) < max_items and any(depth < len(group) for group in groups):
+        for group in groups:
+            if depth >= len(group) or len(result) >= max_items:
+                continue
+            item = group[depth].strip()
+            key = item.lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            result.append(item)
+        depth += 1
+    return result
 
 
 # A model sometimes returns "None." (or similar) as a strength or weakness
@@ -134,8 +147,14 @@ _NON_FINDING = re.compile(
 )
 
 
+# A finding that is only a path with an optional line range ("simple.c:3-5")
+# is a citation that lost its sentence, not a finding (Phase 28 §33.3).
+_BARE_CITATION = re.compile(r"^[\w./\\-]+\.\w+(?::\d+(?:-\d+)?)?$")
+
+
 def _is_non_finding(text: str) -> bool:
-    return _NON_FINDING.match(text.strip()) is not None
+    stripped = text.strip()
+    return _NON_FINDING.match(stripped) is not None or _BARE_CITATION.match(stripped) is not None
 
 
 def _format_point(point: str, cited_file: str | None) -> str:
@@ -198,8 +217,8 @@ class ReportBuilder:
         ]
 
         classification_counts: dict[str, int] = {}
-        strength_candidates: list[str] = []
-        weakness_candidates: list[str] = []
+        strength_groups: list[list[str]] = []
+        weakness_groups: list[list[str]] = []
         topic_order: list[str] = []
         topic_counts: dict[str, int] = {}
         needs_review_count = 0
@@ -251,20 +270,17 @@ class ReportBuilder:
                 continue
 
             if classification_label in _STRENGTH_CLASSIFICATIONS:
-                strength_candidates.extend(
-                    t for t in evaluation.did_well if not _is_non_finding(t)
+                strength_groups.append(
+                    [t for t in evaluation.did_well if not _is_non_finding(t)]
                 )
 
             if classification_label in _WEAKNESS_CLASSIFICATIONS:
-                weakness_candidates.extend(
-                    _format_point(m.point, m.cited_file)
-                    for m in evaluation.missed
-                    if not _is_non_finding(m.point)
-                )
-                weakness_candidates.extend(
-                    _format_point(m.point, m.cited_file)
-                    for m in evaluation.did_wrong
-                    if not _is_non_finding(m.point)
+                weakness_groups.append(
+                    [
+                        _format_point(m.point, m.cited_file)
+                        for m in (*evaluation.missed, *evaluation.did_wrong)
+                        if not _is_non_finding(m.point)
+                    ]
                 )
 
             if classification_label in _WEAKNESS_CLASSIFICATIONS:
@@ -282,11 +298,17 @@ class ReportBuilder:
             commit_sha=session.commit_sha,
             status=session.status,
             generated_at=datetime.now(UTC).isoformat(),
-            total_questions=len(qa_records),
+            # Phase 28 (docs/system-design/33-phase-28-log-and-report-fixes-
+            # design.md §33.3): a question skipped as a duplicate was never
+            # put to the candidate, so it is not a question they could have
+            # answered. The coverage note still reports how many were skipped.
+            total_questions=sum(
+                1 for r in qa_records if r.status != SKIPPED_DUPLICATE_QUESTION
+            ),
             answered_count=len(answered),
             classification_counts=classification_counts,
-            strengths=_dedup_capped(strength_candidates, max_items_per_section),
-            weaknesses=_dedup_capped(weakness_candidates, max_items_per_section),
+            strengths=_round_robin_capped(strength_groups, max_items_per_section),
+            weaknesses=_round_robin_capped(weakness_groups, max_items_per_section),
             topics_to_revisit=topics_to_revisit,
             needs_review_count=needs_review_count,
             coverage_notes=coverage_notes,

@@ -592,3 +592,102 @@ def test_a_point_under_the_cap_gets_no_ellipsis():
     ]
 
     assert ReportBuilder().build(session, qa_records).weaknesses == ["Short point. (a.py:1)"]
+
+
+# -- Phase 28: report assembly (docs/system-design/33-phase-28-log-and-
+# report-fixes-design.md §33.3) -------------------------------------------------
+
+def _wrong(question_id: str, *points: str):
+    return _qa(question_id, "rag", "answered", _record(
+        "incorrect", missed=[MissedPoint(point=p, cited_file="a.py:1") for p in points],
+    ))
+
+
+def _right(question_id: str, *points: str):
+    return _qa(question_id, "rag", "answered", _record("correct", did_well=list(points)))
+
+
+def test_weaknesses_are_taken_across_questions_not_from_the_first_few():
+    qa_records = [
+        _wrong("q1", "q1 first", "q1 second", "q1 third", "q1 fourth"),
+        _wrong("q2", "q2 first"),
+        _wrong("q3", "q3 first"),
+        _wrong("q4", "q4 first"),
+    ]
+
+    report = ReportBuilder().build(_session(), qa_records, max_items_per_section=4)
+
+    assert [w.split(" (")[0] for w in report.weaknesses] == [
+        "q1 first", "q2 first", "q3 first", "q4 first",
+    ]
+
+
+def test_after_every_question_has_one_the_second_findings_follow_in_question_order():
+    qa_records = [
+        _wrong("q1", "q1 first", "q1 second", "q1 third"),
+        _wrong("q2", "q2 first", "q2 second"),
+        _wrong("q3", "q3 first"),
+    ]
+
+    report = ReportBuilder().build(_session(), qa_records, max_items_per_section=10)
+
+    assert [w.split(" (")[0] for w in report.weaknesses] == [
+        "q1 first", "q2 first", "q3 first", "q1 second", "q2 second", "q1 third",
+    ]
+
+
+def test_strengths_are_spread_across_questions_too():
+    qa_records = [
+        _right("q1", "q1 a", "q1 b", "q1 c"),
+        _right("q2", "q2 a"),
+    ]
+
+    report = ReportBuilder().build(_session(), qa_records, max_items_per_section=2)
+
+    assert report.strengths == ["q1 a", "q2 a"]
+
+
+def test_a_duplicate_finding_does_not_take_a_slot_from_a_later_question():
+    qa_records = [
+        _right("q1", "Understood the retry loop."),
+        _right("q2", "understood the retry loop."),
+        _right("q3", "Knew the default timeout."),
+    ]
+
+    report = ReportBuilder().build(_session(), qa_records, max_items_per_section=2)
+
+    assert report.strengths == ["Understood the retry loop.", "Knew the default timeout."]
+
+
+@pytest.mark.parametrize("bare", ["simple.c:3-5", "simple.c", "src/viva/report.py:10", "Calculator.java:12", "a\\b\\c.py:1-9"])
+def test_a_finding_that_is_only_a_citation_is_dropped(bare):
+    qa_records = [_right("q1", bare, "Correctly identified the formula n * (n + 1) / 2.")]
+
+    report = ReportBuilder().build(_session(), qa_records)
+
+    assert report.strengths == ["Correctly identified the formula n * (n + 1) / 2."]
+
+
+def test_a_sentence_that_merely_mentions_a_file_is_kept():
+    qa_records = [_right("q1", "Correctly stated the O(1) result for simple.c:3-5.")]
+
+    assert ReportBuilder().build(_session(), qa_records).strengths == [
+        "Correctly stated the O(1) result for simple.c:3-5."
+    ]
+
+
+def test_skipped_duplicates_are_not_counted_as_questions():
+    qa_records = [
+        _right("q1", "a"),
+        _right("q2", "b"),
+        _qa("q3", "rag", "skipped_duplicate_question", None),
+        _qa("q4", "rag", "skipped_duplicate_question", None),
+        _qa("q5", "rag", "pending", None),
+    ]
+
+    report = ReportBuilder().build(_session(), qa_records)
+
+    assert report.answered_count == 2
+    assert report.total_questions == 3  # 2 answered + 1 never reached
+    assert any("2 questions skipped (duplicate of an earlier question)" in n for n in report.coverage_notes)
+    assert "- **Answered:** 2/3" in render_markdown(report)
