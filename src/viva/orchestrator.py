@@ -89,6 +89,14 @@ _MAX_DEDUP_CANDIDATES = 3
 # questions (the lesson of §11.9).
 _MIN_QUESTIONS_BEFORE_SKIPPING_DUPLICATES = 3
 
+# Phase 28 (docs/system-design/33-phase-28-log-and-report-fixes-design.md
+# §33.4). A candidate whose nearest asked question has embedding similarity
+# in [_PARAPHRASE_CHECK_FLOOR, QUESTION_SIMILARITY_THRESHOLD) is too close to
+# call by score: on a real session, reworded duplicates scored 0.80 to 0.88
+# while the best pair of different questions scored 0.887. A model decides.
+# Below the floor the pair is different enough not to ask.
+_PARAPHRASE_CHECK_FLOOR = 0.80
+
 
 def _cosine_similarity(a: list[float], b: list[float]) -> float:
     dot = sum(x * y for x, y in zip(a, b, strict=True))
@@ -447,9 +455,13 @@ class Orchestrator:
                     # Two layers (Phase 27 §32.2): word overlap, which needs
                     # no model and catches a near-verbatim rephrase, then
                     # the embedding check for paraphrases.
-                    is_duplicate = is_lexical_duplicate(
-                        generated.question_text, asked_texts
-                    ) or self._is_semantic_duplicate(candidate_vec)
+                    is_duplicate = (
+                        is_lexical_duplicate(generated.question_text, asked_texts)
+                        or self._is_semantic_duplicate(candidate_vec)
+                        or self._is_paraphrase_duplicate(
+                            session_id, generated.question_text, candidate_vec
+                        )
+                    )
 
                 if not is_duplicate:
                     selected_item = candidate
@@ -654,6 +666,39 @@ class Orchestrator:
                 and record.question_id not in self._question_embeddings
             ):
                 self._question_embeddings[record.question_id] = self._embed_text(record.question_text)
+
+    def _is_paraphrase_duplicate(
+        self, session_id: str, candidate_text: str, candidate_vec: list[float]
+    ) -> bool:
+        """Ask the model whether the candidate repeats its nearest asked
+        question, but only when the embedding similarity is in the band the
+        score cannot settle. One call at most. Any failure, or no opinion,
+        means "not a duplicate": a broken judge never shortens a session."""
+        nearest: tuple[str, float] | None = None
+        for question_id, cached_vec in self._question_embeddings.items():
+            similarity = _cosine_similarity(candidate_vec, cached_vec)
+            if nearest is None or similarity > nearest[1]:
+                nearest = (question_id, similarity)
+        if nearest is None:
+            return False
+        question_id, similarity = nearest
+        if not (_PARAPHRASE_CHECK_FLOOR <= similarity < self.config.question_similarity_threshold):
+            return False
+        earlier_text = next(
+            (r.question_text for r in self.store.get_qa_records(session_id) if r.question_id == question_id),
+            None,
+        )
+        if not earlier_text:
+            return False
+        try:
+            verdict = self.llm_client.same_question(earlier_text, candidate_text)
+        except Exception:  # noqa: BLE001 - see the docstring
+            logger.debug("Paraphrase judge raised; treating the candidate as new", exc_info=True)
+            return False
+        logger.debug(
+            "Paraphrase judge for session %s: similarity %.3f -> %s", session_id, similarity, verdict
+        )
+        return verdict is True
 
     def _is_semantic_duplicate(self, candidate_vec: list[float]) -> bool:
         """FR15's third and most accurate duplicate-avoidance layer --

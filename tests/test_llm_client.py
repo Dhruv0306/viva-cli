@@ -629,3 +629,52 @@ def test_the_point_cap_is_the_schema_cap():
     MissedPoint(point="x" * MAX_POINT_LENGTH)
     with pytest.raises(ValidationError):
         MissedPoint(point="x" * (MAX_POINT_LENGTH + 1))
+
+
+# -- Phase 28: same_question (docs/system-design/33-phase-28-log-and-report-
+# fixes-design.md §33.4) ------------------------------------------------------
+
+def test_same_question_returns_the_models_verdict(client):
+    client._client.chat.return_value = _chat_response(json.dumps({"same_fact": True}))
+    assert client.same_question("What is X for?", "What role does X play?") is True
+
+    client._client.chat.return_value = _chat_response(json.dumps({"same_fact": False}))
+    assert client.same_question("What is X's return type?", "What does X compute?") is False
+
+
+def test_same_question_sends_both_questions_and_a_boolean_schema(client):
+    client._client.chat.return_value = _chat_response(json.dumps({"same_fact": False}))
+
+    client.same_question("question one", "question two")
+
+    kwargs = client._client.chat.call_args.kwargs
+    user_message = kwargs["messages"][-1]["content"]
+    assert "question one" in user_message and "question two" in user_message
+    assert kwargs["format"]["properties"]["same_fact"] == {"type": "boolean"}
+    assert kwargs["options"] == {"temperature": 0}
+
+
+@pytest.mark.parametrize("content", ["not json", "[]", json.dumps({"same_fact": "yes"}), json.dumps({"other": True}), ""])
+def test_same_question_with_an_unusable_reply_is_no_opinion(client, content):
+    client._client.chat.return_value = _chat_response(content)
+
+    assert client.same_question("a", "b") is None
+
+
+def test_same_question_when_the_call_fails_is_no_opinion(client):
+    client._client.chat.side_effect = RuntimeError("connection refused")
+
+    assert client.same_question("a", "b") is None
+
+
+def test_the_base_client_has_no_opinion_unless_a_subclass_provides_one():
+    from viva.llm_client import LLMClient
+
+    assert LLMClient.same_question(object(), "a", "b") is None
+
+
+def test_same_question_prompt_separates_a_return_type_from_a_formula():
+    from viva.llm_client import SAME_QUESTION_SYSTEM_PROMPT
+
+    assert "SAME fact" in SAME_QUESTION_SYSTEM_PROMPT
+    assert "return type" in SAME_QUESTION_SYSTEM_PROMPT and "formula" in SAME_QUESTION_SYSTEM_PROMPT

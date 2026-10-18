@@ -1875,7 +1875,10 @@ class _RecordingUI(FakeSessionUI):
         super().ask_question(question_text, category, question_number)
 
 
-def _run_scripted_session(tmp_path, monkeypatch, texts_by_id: dict[str, str], answers: int):
+def _run_scripted_session(
+    tmp_path, monkeypatch, texts_by_id: dict[str, str], answers: int,
+    embedding_client=None, llm_client=None,
+):
     config = _config(tmp_path)
     _patch_pipeline(monkeypatch)
     plan = [
@@ -1892,8 +1895,10 @@ def _run_scripted_session(tmp_path, monkeypatch, texts_by_id: dict[str, str], an
     ui = _RecordingUI(answers=[f"a{n}" for n in range(answers)])
     store = SessionStore(str(tmp_path / "viva.db"))
     orch = Orchestrator(
-        config=config, session_store=store, ui=ui, llm_client=object(),
-        embedding_client=_DistinctEmbeddingClient(), vector_store=object(),
+        config=config, session_store=store, ui=ui,
+        llm_client=llm_client if llm_client is not None else object(),
+        embedding_client=embedding_client if embedding_client is not None else _DistinctEmbeddingClient(),
+        vector_store=object(),
         classification_provider=NullClassificationProvider(),
     )
     session_id = orch.start("https://github.com/owner/repo")
@@ -1975,3 +1980,125 @@ def test_skipped_duplicate_questions_count_as_skipped_in_the_summary(tmp_path, m
     )
 
     assert ui.summary.questions_skipped == 1
+
+
+# -- Phase 28: the paraphrase judge (docs/system-design/33-phase-28-log-and-
+# report-fixes-design.md §33.4) ------------------------------------------------
+
+_Q1 = "What is the purpose of the retry loop in the HTTP client?"
+_Q2 = "Which database holds the persisted sessions and why?"
+_Q3 = "Why is the configuration loaded from environment variables?"
+_REPHRASE = "What role does the HTTP client's retry loop play?"  # same fact as _Q1, other words
+
+
+class _VectorTable:
+    """Embedding client that returns a fixed vector per question text, so the
+    cosine similarity between two questions is exactly what a test says."""
+
+    def __init__(self, vectors: dict[str, list[float]]) -> None:
+        self._vectors = vectors
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        return [self._vectors[t] for t in texts]
+
+
+def _similar_to_first(cosine: float) -> list[float]:
+    """A unit vector whose cosine similarity to e1 is `cosine`."""
+    return [cosine, 0.0, 0.0, (1 - cosine**2) ** 0.5]
+
+
+def _table(candidate_vector: list[float]) -> _VectorTable:
+    return _VectorTable(
+        {
+            _Q1: [1.0, 0.0, 0.0, 0.0],
+            _Q2: [0.0, 1.0, 0.0, 0.0],
+            _Q3: [0.0, 0.0, 1.0, 0.0],
+            _REPHRASE: candidate_vector,
+        }
+    )
+
+
+class _Judge:
+    def __init__(self, verdict=True, raises=False) -> None:
+        self.verdict, self.raises, self.calls = verdict, raises, []
+
+    def same_question(self, question_a, question_b):
+        self.calls.append((question_a, question_b))
+        if self.raises:
+            raise RuntimeError("model unavailable")
+        return self.verdict
+
+
+def _run_with_judge(tmp_path, monkeypatch, cosine, judge):
+    store, session_id, ui = _run_scripted_session(
+        tmp_path, monkeypatch,
+        {"q1": _Q1, "q2": _Q2, "q3": _Q3, "q4": _REPHRASE},
+        answers=4,
+        embedding_client=_table(_similar_to_first(cosine)),
+        llm_client=judge,
+    )
+    return {r.question_id: r.status for r in store.get_qa_records(session_id)}, ui
+
+
+def test_a_borderline_candidate_the_judge_calls_the_same_fact_is_skipped(tmp_path, monkeypatch):
+    judge = _Judge(verdict=True)
+
+    statuses, _ui = _run_with_judge(tmp_path, monkeypatch, 0.85, judge)
+
+    assert statuses["q4"] == "skipped_duplicate_question"
+    assert judge.calls == [(_Q1, _REPHRASE)]  # asked about the nearest earlier question
+
+
+def test_a_borderline_candidate_the_judge_calls_different_is_asked(tmp_path, monkeypatch):
+    judge = _Judge(verdict=False)
+
+    statuses, _ui = _run_with_judge(tmp_path, monkeypatch, 0.85, judge)
+
+    assert statuses["q4"] == "answered"
+    assert len(judge.calls) == 1
+
+
+def test_the_judge_is_not_called_below_the_band(tmp_path, monkeypatch):
+    judge = _Judge(verdict=True)
+
+    statuses, _ui = _run_with_judge(tmp_path, monkeypatch, 0.5, judge)
+
+    assert statuses["q4"] == "answered"
+    assert judge.calls == []
+
+
+def test_the_judge_is_not_called_just_under_the_floor_but_is_just_over_it(tmp_path, monkeypatch):
+    # Not exactly 0.80: a cosine computed from floats should not decide a test.
+    just_under, just_over = _Judge(), _Judge()
+
+    _run_with_judge(tmp_path / "a", monkeypatch, 0.79, just_under)
+    _run_with_judge(tmp_path / "b", monkeypatch, 0.81, just_over)
+
+    assert just_under.calls == []
+    assert len(just_over.calls) == 1
+
+
+def test_at_or_above_the_threshold_the_embedding_check_decides_without_the_judge(tmp_path, monkeypatch):
+    judge = _Judge(verdict=False)
+
+    statuses, _ui = _run_with_judge(tmp_path, monkeypatch, 0.92, judge)
+
+    assert statuses["q4"] == "skipped_duplicate_question"
+    assert judge.calls == []
+
+
+@pytest.mark.parametrize("judge", [_Judge(raises=True), _Judge(verdict=None)])
+def test_a_judge_that_fails_or_has_no_opinion_never_shortens_the_session(tmp_path, monkeypatch, judge):
+    statuses, _ui = _run_with_judge(tmp_path, monkeypatch, 0.85, judge)
+
+    assert statuses["q4"] == "answered"
+
+
+def test_a_client_without_a_judge_behaves_as_before(tmp_path, monkeypatch):
+    """`object()` has no same_question at all, as in every older test double."""
+    store, session_id, _ui = _run_scripted_session(
+        tmp_path, monkeypatch, {"q1": _Q1, "q2": _Q2, "q3": _Q3, "q4": _REPHRASE}, answers=4,
+        embedding_client=_table(_similar_to_first(0.85)), llm_client=object(),
+    )
+
+    assert {r.question_id: r.status for r in store.get_qa_records(session_id)}["q4"] == "answered"
