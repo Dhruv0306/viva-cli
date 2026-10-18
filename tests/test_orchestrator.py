@@ -1859,6 +1859,22 @@ class _DistinctEmbeddingClient:
         return vectors
 
 
+class _RecordingUI(FakeSessionUI):
+    """FakeSessionUI that also remembers the text of each question shown,
+    in order. The order must not be read back from `asked_at`: Windows'
+    clock ticks about every 15 ms, so consecutive questions can share a
+    timestamp and sort in storage order instead (this made a test pass on
+    Linux and fail on the author's Windows machine)."""
+
+    def __init__(self, answers):
+        super().__init__(answers=answers)
+        self.asked_texts: list[str] = []
+
+    def ask_question(self, question_text, category, question_number):
+        self.asked_texts.append(question_text)
+        super().ask_question(question_text, category, question_number)
+
+
 def _run_scripted_session(tmp_path, monkeypatch, texts_by_id: dict[str, str], answers: int):
     config = _config(tmp_path)
     _patch_pipeline(monkeypatch)
@@ -1873,7 +1889,7 @@ def _run_scripted_session(tmp_path, monkeypatch, texts_by_id: dict[str, str], an
             plan_item=plan_item, question_text=texts_by_id[plan_item.id], grounding_chunk_ids=["c1"]
         ),
     )
-    ui = FakeSessionUI(answers=[f"a{n}" for n in range(answers)])
+    ui = _RecordingUI(answers=[f"a{n}" for n in range(answers)])
     store = SessionStore(str(tmp_path / "viva.db"))
     orch = Orchestrator(
         config=config, session_store=store, ui=ui, llm_client=object(),
@@ -1936,9 +1952,13 @@ def test_word_overlap_prefers_a_novel_question_over_a_rephrase(tmp_path, monkeyp
         },
         answers=3,
     )
-    asked_ids = [r.question_id for r in sorted(store.get_qa_records(session_id), key=lambda r: r.asked_at or "")]
+    ids_by_text = {
+        _RETURN_VALUE_Q: "q1",
+        _RETURN_VALUE_REPHRASED: "q2",
+        "Why does the loop stop at eleven and not ten?": "q3",
+    }
 
-    assert asked_ids == ["q1", "q3", "q2"]
+    assert [ids_by_text[t] for t in ui.asked_texts] == ["q1", "q3", "q2"]
 
 
 def test_skipped_duplicate_questions_count_as_skipped_in_the_summary(tmp_path, monkeypatch):
