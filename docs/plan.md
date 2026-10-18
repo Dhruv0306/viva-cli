@@ -924,6 +924,10 @@ Each phase is independently testable and produces a working, demoable slice.
   validation.
 
 ## Backlog (not yet scheduled)
+- **Bound the plan by distinct content (candidate from Phase 27's calibration).**
+  A 13-line, one-function file still gets 10 planned questions, including
+  categories the code cannot support. Scale the plan by what the profile
+  holds. Not started; needs a design pass in `planner.py`.
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against
   the categories/cases no data exists for yet.** The default set in
   Patch B (docs/system-design/22-phase-16-grading-integrity-

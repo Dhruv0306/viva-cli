@@ -181,3 +181,62 @@ and `mypy` clean. No new `Config` field.
   database or Ollama here; its sorting, flags and rendering are unit tested
   with fake vectors.
 
+
+## 32.11 Calibration result (2026-10-17)
+
+`scripts/question_similarity.py` run on the `viva-cli-test-c` session (14
+questions, 91 pairs), threshold in use 0.90. The pair labels below are the
+author's, from reading the questions; the session owner did not label them.
+
+| Pair | Cosine | Overlap | What it is |
+| --- | --- | --- | --- |
+| `q_05` / `q_05_f1` | 0.998 | 0.90 | same question, near-verbatim |
+| `q_08` / `q_09_f1` | 0.990 | 0.86 | same question (return type), near-verbatim |
+| `q_09` / `q_10` | 0.916 | 0.50 | same question (the calculation), reworded |
+| `q_09` / `q_06_f1` | 0.913 | 0.36 | same question (calculation / formula), reworded |
+| `q_08` / `q_06_f1` | 0.887 | 0.40 | **different** (return type / formula) |
+| `q_03` / `q_04_f1` | 0.881 | 0.40 | same question ("role" / "purpose") |
+| `q_06_f1` / `q_09_f1` | 0.870 | 0.36 | different (formula / return type) |
+| `q_08` / `q_09` | 0.847 | 0.44 | different (return type / calculation) |
+| `q_01` / `q_02` | 0.821 | 0.25 | close (loop count / loop bound) |
+| `q_10` / `q_06_f1` | 0.803 | 0.18 | same question (calculation / formula) |
+
+**The distributions overlap.** The best different pair (0.887) scores above
+a genuine paraphrase (0.881), so no threshold separates them. The embedding
+model puts every question about one small file in a 0.75 to 0.85 band, which
+is the ceiling of what a similarity score can do here.
+
+**Decision: `QUESTION_SIMILARITY_THRESHOLD` stays 0.90.** It sits in the
+gap between the highest different pair (0.887) and the lowest caught
+duplicate (0.913): no false positive among the 91 pairs, and 4 of the 7
+duplicate pairs above are caught. Moving it to 0.88 would catch the "role" /
+"purpose" pair and wrongly flag "return type" / "formula". The margin is
+0.013 either side and this is one repository, so the value is supported by
+this data, not proven by it; a second session that disagrees should move it.
+
+**What this means for the real problem.** On a one-function file there are
+only about three or four distinct facts to ask, so no threshold can make ten
+questions distinct. The practical fixes are the ones already in this phase:
+a non-answer queues no follow-up (4 of the 14 questions), the overlap layer
+and the 0.90 embedding check skip the verbatim and clearest repeats, and the
+session ends once only duplicates are left. Expectation for the same session
+now (an expectation, not a result): no follow-ups, the `q_09` / `q_10` pair
+reduced to one question, and roughly 9 questions instead of 14.
+
+**Not addressed here:** the planner still plans 10 questions for a 13-line
+file, including categories the code cannot support (`error_handling`,
+`testing_strategy`). Bounding the plan by how much distinct content the
+profile holds would attack that at the source; it is a planner change and
+is recorded as a candidate, not started.
+
+## 32.12 A test-isolation bug found after delivery
+
+The first run of Phase 27's patches on the author's Windows machine gave 2
+failures in `test_cli_serve.py` that CI and the authoring sandbox did not.
+Root cause: Phase 26 made `VIVA_ACCESS_TOKEN` a real setting, and the
+machine had it set, so `viva serve` printed "(from VIVA_ACCESS_TOKEN)"
+instead of the generated token those two older tests expect. Why it was
+missed: the sandbox and CI have no such variable, and no test isolated the
+suite from the developer's environment. Fix: an autouse fixture in
+`tests/conftest.py` removes the variable for every test (reproduced with it
+set: 2 failures before, none after).
