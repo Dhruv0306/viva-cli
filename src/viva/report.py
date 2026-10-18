@@ -40,6 +40,11 @@ _STRENGTH_CLASSIFICATIONS = {"correct", "partial"}
 # Classifications whose missed/did_wrong text is eligible for the
 # weaknesses rollup, and whose category feeds topics-to-revisit.
 _WEAKNESS_CLASSIFICATIONS = {"partial", "incorrect"}
+# Classifications whose category is a topic to revisit. A non-answer is one:
+# the candidate did not address it (Phase 29, docs/system-design/34-phase-29-
+# skipped-text-and-non-answer-report-design.md §34.3). It contributes no
+# weakness text, since there is no answer to criticize.
+_TOPIC_CLASSIFICATIONS = _WEAKNESS_CLASSIFICATIONS | {"not_attempted"}
 
 # Human-readable reasons for qa_records that never got an answer (§13.4:
 # these are reported as a coverage note, never silently dropped). Dict
@@ -283,7 +288,7 @@ class ReportBuilder:
                     ]
                 )
 
-            if classification_label in _WEAKNESS_CLASSIFICATIONS:
+            if classification_label in _TOPIC_CLASSIFICATIONS:
                 if record.category not in topic_counts:
                     topic_order.append(record.category)
                 topic_counts[record.category] = topic_counts.get(record.category, 0) + 1
@@ -341,6 +346,9 @@ def render_markdown(report: Report) -> str:
         f"- **Answered:** {report.answered_count}/{report.total_questions} "
         f"(needs review: {report.needs_review_count})"
     )
+    not_attempted = report.classification_counts.get("not_attempted", 0)
+    if not_attempted:
+        lines.append(f"- **Not attempted:** {not_attempted}")
     for note in report.coverage_notes:
         lines.append(f"  - {note}")
     lines.append("")
@@ -425,6 +433,9 @@ def render_html(report: Report) -> str:
         f"<dt>Answered</dt><dd>{report.answered_count}/{report.total_questions} "
         f"(needs review: {report.needs_review_count})</dd>"
     )
+    not_attempted = report.classification_counts.get("not_attempted", 0)
+    if not_attempted:
+        parts.append(f"<dt>Not attempted</dt><dd>{not_attempted}</dd>")
     parts.append("</dl>")
 
     if report.coverage_notes:

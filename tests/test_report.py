@@ -691,3 +691,55 @@ def test_skipped_duplicates_are_not_counted_as_questions():
     assert report.total_questions == 3  # 2 answered + 1 never reached
     assert any("2 questions skipped (duplicate of an earlier question)" in n for n in report.coverage_notes)
     assert "- **Answered:** 2/3" in render_markdown(report)
+
+
+# -- Phase 29: non-answers in the report (docs/system-design/34-phase-29-
+# skipped-text-and-non-answer-report-design.md §34.3) ---------------------------
+
+def _not_attempted(question_id: str, category: str):
+    return _qa(question_id, category, "answered", _record("not_attempted", summary="No substantive answer was given."))
+
+
+def test_a_non_answer_makes_its_category_a_topic_to_revisit():
+    qa_records = [_right("q1", "Knew the formula."), _not_attempted("q2", "implementation_detail")]
+
+    report = ReportBuilder().build(_session(), qa_records)
+
+    assert report.topics_to_revisit == ["implementation_detail"]
+
+
+def test_a_non_answer_adds_no_weakness_text():
+    qa_records = [_not_attempted("q1", "architecture")]
+
+    report = ReportBuilder().build(_session(), qa_records)
+
+    assert report.weaknesses == []
+    assert report.strengths == []
+
+
+def test_a_category_is_listed_once_and_ordered_by_how_often_it_was_missed():
+    qa_records = [
+        _not_attempted("q1", "architecture"),
+        _qa("q2", "error_handling", "answered", _record("incorrect", missed=[MissedPoint(point="p", cited_file="a.py:1")])),
+        _qa("q3", "error_handling", "answered", _record("partial", missed=[MissedPoint(point="p2", cited_file="a.py:1")])),
+        _not_attempted("q4", "architecture"),
+        _not_attempted("q5", "architecture"),
+    ]
+
+    report = ReportBuilder().build(_session(), qa_records)
+
+    assert report.topics_to_revisit == ["architecture", "error_handling"]
+
+
+def test_the_header_counts_non_answers_in_markdown_and_html_only_when_there_are_some():
+    with_gaps = ReportBuilder().build(_session(), [_right("q1", "a"), _not_attempted("q2", "architecture"), _not_attempted("q3", "architecture")])
+    without = ReportBuilder().build(_session(), [_right("q1", "a")])
+
+    assert "- **Not attempted:** 2" in render_markdown(with_gaps)
+    assert "<dt>Not attempted</dt><dd>2</dd>" in render_html(with_gaps)
+    assert "Not attempted" not in render_markdown(without)
+    assert "Not attempted" not in render_html(without)
+
+
+def test_a_correct_answer_alone_still_has_no_topics():
+    assert ReportBuilder().build(_session(), [_right("q1", "a")]).topics_to_revisit == []
