@@ -9,7 +9,7 @@ for general use."
 
 ## [Unreleased]
 
-Phases 24 to 28: Docker in CI, four follow-ups, duplicate questions and non-answers, then log, report and paraphrase fixes. See
+Phases 24 to 29: Docker in CI, four follow-ups, duplicate questions and non-answers, log, report and paraphrase fixes, then skipped-question text and non-answers in the report. See
 [`docs/system-design/29-phase-24-docker-ci-job-design.md`](docs/system-design/29-phase-24-docker-ci-job-design.md),
 [`docs/system-design/30-phase-25-container-smoke-test-design.md`](docs/system-design/30-phase-25-container-smoke-test-design.md)
 and
@@ -17,7 +17,9 @@ and
 and
 [`docs/system-design/32-phase-27-duplicate-questions-design.md`](docs/system-design/32-phase-27-duplicate-questions-design.md)
 and
-[`docs/system-design/33-phase-28-log-and-report-fixes-design.md`](docs/system-design/33-phase-28-log-and-report-fixes-design.md).
+[`docs/system-design/33-phase-28-log-and-report-fixes-design.md`](docs/system-design/33-phase-28-log-and-report-fixes-design.md)
+and
+[`docs/system-design/34-phase-29-skipped-text-and-non-answer-report-design.md`](docs/system-design/34-phase-29-skipped-text-and-non-answer-report-design.md).
 
 ### Security
 
@@ -34,6 +36,12 @@ and
 
 ### Changed
 
+- A question skipped as a duplicate now keeps its generated text in the
+  database (`qa_records.question_text`), so what was skipped can be checked.
+  It is not treated as asked anywhere.
+- A `not_attempted` answer makes its category a Topic to Revisit, and the
+  report header shows `Not attempted: N` (Markdown and HTML) when N is above
+  zero. Weaknesses still list only findings.
 - A question whose embedding similarity to an earlier one is in `[0.80, 0.90)`
   is now judged by the model (one call, "do these ask for the same fact?"),
   so reworded duplicates that the 0.90 threshold misses are caught. A failed

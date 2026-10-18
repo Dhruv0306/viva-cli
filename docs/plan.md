@@ -949,6 +949,7 @@ Each phase is independently testable and produces a working, demoable slice.
 - Declined for now: INFO logs for rejected duplicates and judge verdicts, so
   the paraphrase judge's behavior remains unobservable in the log.
 - No new `Config` field.
+- **Status:** implemented and unit-tested; the next real run is the check.
 
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**

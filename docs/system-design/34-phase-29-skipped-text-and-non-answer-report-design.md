@@ -72,3 +72,20 @@ cache; `not_attempted` adds its category to Topics to Revisit once per
 category; the header line appears in Markdown and HTML only when needed.
 Full suite, `ruff` and `mypy` clean, also with every timestamp forced equal
 and `VIVA_ACCESS_TOKEN` set. No new `Config` field.
+
+## 34.6 Implementation notes
+
+Full suite 942 passed, 1 skipped in the authoring sandbox, also with every
+timestamp forced equal and `VIVA_ACCESS_TOKEN` set; `ruff` and `mypy` clean;
+the new tests fail against the code before them (3 in the store and loop, 3 in
+the report). No new `Config` field.
+
+- **`mark_item_status()` stays one method.** The text is an optional argument,
+  so the two other callers (`skipped_no_grounding`, `skipped_time_collapse`)
+  are unchanged, and passing no text leaves an existing one alone.
+- **Not verified on real data:** that the report on the original 2-of-6 session
+  now lists its categories. The unit tests build the same shape; the next real
+  run is the check.
+- **Still open from §34.4:** which layer rejected a duplicate, and what the
+  judge answered, is not logged.
+
