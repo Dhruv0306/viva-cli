@@ -289,5 +289,10 @@ history of what was tried and rejected along the way.
   for duplicates, a similarity calibration script, a deterministic
   non-answer check, and report and log fixes. No new `Config` field.
 
+- **[33-phase-28-log-and-report-fixes-design.md](33-phase-28-log-and-report-fixes-design.md)**
+  -- the Phase 28 design: masking the access token in uvicorn's log, report
+  findings chosen across questions, a model judge for paraphrased duplicate
+  questions. No new `Config` field.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).

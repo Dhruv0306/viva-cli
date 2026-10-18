@@ -923,6 +923,20 @@ Each phase is independently testable and produces a working, demoable slice.
   `scripts/question_similarity.py` on the `test-c` session, is the remaining
   validation.
 
+## Phase 28 -- Log, Report and Paraphrase Fixes
+- Design doc: `docs/system-design/33-phase-28-log-and-report-fixes-design.md`.
+- From the second full run (Docker web sessions): (1) uvicorn's access log
+  carried the access token in full, so it is masked and the once-a-second
+  state poll is dropped; (2) the report took its first 10 findings in
+  question order, so later questions never appeared, so findings are now
+  taken across questions; a bare citation is no longer a finding; the
+  answered denominator excludes skipped duplicates; (3) a model judge for
+  paraphrased duplicates whose embedding similarity is in `[0.80, 0.90)`.
+- No new `Config` field.
+- **Exit criteria:** unit tests that fail before and pass after for each
+  item; full suite, `ruff` and `mypy` clean; then another real run, the only
+  check of the judge's accuracy.
+
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
   A 13-line, one-function file still gets 10 planned questions, including
