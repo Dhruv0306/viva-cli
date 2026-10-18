@@ -418,7 +418,7 @@ class Orchestrator:
             question_text = ""
             grounding_chunk_ids: list[str] = []
             fallback: tuple[QARecordRow, str, list[str], list[float]] | None = None
-            duplicate_candidates: list[QARecordRow] = []
+            duplicate_candidates: list[tuple[QARecordRow, str]] = []
             asked_texts = self._already_asked_question_texts(session_id)
 
             for candidate in ranked[:_MAX_DEDUP_CANDIDATES]:
@@ -478,7 +478,7 @@ class Orchestrator:
                 # docs/system-design/11-phase-6-session-loop-design.md
                 # §11.9).
                 fallback = (candidate, generated.question_text, generated.grounding_chunk_ids, candidate_vec)
-                duplicate_candidates.append(candidate)
+                duplicate_candidates.append((candidate, generated.question_text))
 
             if selected_item is None:
                 if fallback is None:
@@ -492,9 +492,13 @@ class Orchestrator:
                     # in the report, never silently dropped) and loop; once
                     # nothing new is left the session ends through the
                     # usual replenish / QUESTIONS_EXHAUSTED path.
-                    for duplicate in duplicate_candidates:
+                    for duplicate, duplicate_text in duplicate_candidates:
+                        # Phase 29 §34.2: keep what was skipped.
                         self.store.mark_item_status(
-                            session_id, duplicate.question_id, SKIPPED_DUPLICATE_QUESTION
+                            session_id,
+                            duplicate.question_id,
+                            SKIPPED_DUPLICATE_QUESTION,
+                            question_text=duplicate_text,
                         )
                     logger.info(
                         "Skipped %d candidate question(s) for session %s: each duplicates an "

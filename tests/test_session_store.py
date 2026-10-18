@@ -149,6 +149,34 @@ def test_mark_item_status_skips_without_asking(store):
     assert record.question_text is None  # never generated
 
 
+
+def test_mark_item_status_keeps_the_text_of_a_skipped_question_when_given(store):
+    """Phase 29 (docs/system-design/34-phase-29-skipped-text-and-non-answer-
+    report-design.md §34.2): a skipped duplicate was generated but never
+    asked, so without this its text is lost."""
+    store.create_session("sess1", "https://github.com/o/r", None, None, 1800)
+    store.save_plan("sess1", _plan_items())
+
+    store.mark_item_status("sess1", "q2", "skipped_duplicate_question", question_text="What does X do?")
+
+    record = {r.question_id: r for r in store.get_qa_records("sess1")}["q2"]
+    assert record.status == "skipped_duplicate_question"
+    assert record.question_text == "What does X do?"
+    assert record.asked_at is None  # still never asked
+
+
+def test_mark_item_status_without_text_leaves_an_existing_text_alone(store):
+    store.create_session("sess1", "https://github.com/o/r", None, None, 1800)
+    store.save_plan("sess1", _plan_items())
+    store.mark_item_status("sess1", "q2", "skipped_duplicate_question", question_text="Original text?")
+
+    store.mark_item_status("sess1", "q2", "skipped_time_collapse")
+
+    record = {r.question_id: r for r in store.get_qa_records("sess1")}["q2"]
+    assert record.status == "skipped_time_collapse"
+    assert record.question_text == "Original text?"
+
+
 def test_add_followup_item_appears_as_pending(store):
     store.create_session("sess1", "https://github.com/o/r", None, None, 1800)
     store.save_plan("sess1", _plan_items())

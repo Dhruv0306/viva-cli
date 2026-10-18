@@ -2102,3 +2102,50 @@ def test_a_client_without_a_judge_behaves_as_before(tmp_path, monkeypatch):
     )
 
     assert {r.question_id: r.status for r in store.get_qa_records(session_id)}["q4"] == "answered"
+
+
+# -- Phase 29: skipped text (docs/system-design/34-phase-29-skipped-text-and-
+# non-answer-report-design.md §34.2) ----------------------------------------------
+
+def test_skipped_duplicates_keep_their_generated_text_and_it_is_never_treated_as_asked(tmp_path, monkeypatch):
+    store, session_id, _ui = _run_scripted_session(
+        tmp_path, monkeypatch,
+        {
+            "q1": "What is the purpose of the retry loop in the HTTP client?",
+            "q2": "Which database holds the persisted sessions and why?",
+            "q3": "Why is the configuration loaded from environment variables?",
+            "q4": _RETURN_VALUE_Q,
+            "q5": _RETURN_VALUE_REPHRASED,
+        },
+        answers=4,
+    )
+    records = {r.question_id: r for r in store.get_qa_records(session_id)}
+
+    assert records["q5"].status == "skipped_duplicate_question"
+    assert records["q5"].question_text == _RETURN_VALUE_REPHRASED
+    assert records["q5"].asked_at is None
+
+
+def test_a_skipped_text_is_not_in_the_avoid_list_or_the_resume_embedding_cache(tmp_path, monkeypatch):
+    store, session_id, _ui = _run_scripted_session(
+        tmp_path, monkeypatch,
+        {
+            "q1": "What is the purpose of the retry loop in the HTTP client?",
+            "q2": "Which database holds the persisted sessions and why?",
+            "q3": "Why is the configuration loaded from environment variables?",
+            "q4": _RETURN_VALUE_Q,
+            "q5": _RETURN_VALUE_REPHRASED,
+        },
+        answers=4,
+    )
+    orch = Orchestrator(
+        config=_config(tmp_path), session_store=store, ui=FakeSessionUI(answers=[]), llm_client=object(),
+        embedding_client=_DistinctEmbeddingClient(), vector_store=object(),
+        classification_provider=NullClassificationProvider(),
+    )
+
+    assert _RETURN_VALUE_REPHRASED not in orch._already_asked_question_texts(session_id)
+    assert _RETURN_VALUE_Q in orch._already_asked_question_texts(session_id)
+    orch._seed_embedding_cache(session_id)
+    assert "q5" not in orch._question_embeddings
+    assert "q4" in orch._question_embeddings

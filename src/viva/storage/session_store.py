@@ -309,15 +309,35 @@ class SessionStore:
             )
             self._conn.commit()
 
-    def mark_item_status(self, session_id: str, question_id: str, status: str) -> None:
+    def mark_item_status(
+        self,
+        session_id: str,
+        question_id: str,
+        status: str,
+        question_text: str | None = None,
+    ) -> None:
         """Generic status setter for the non-answer terminal states a
         plan item can land in without ever being asked
-        (`skipped_no_grounding`, `skipped_time_collapse`)."""
+        (`skipped_no_grounding`, `skipped_time_collapse`,
+        `skipped_duplicate_question`).
+
+        `question_text`, when given, is stored on the row (Phase 29,
+        docs/system-design/34-phase-29-skipped-text-and-non-answer-report-
+        design.md §34.2): a question skipped as a duplicate was generated
+        but never asked, and without its text there is no way to check what
+        was skipped. Left alone when not given."""
         with self._lock:
-            self._conn.execute(
-                "UPDATE qa_records SET status = ? WHERE session_id = ? AND question_id = ?",
-                (status, session_id, question_id),
-            )
+            if question_text is None:
+                self._conn.execute(
+                    "UPDATE qa_records SET status = ? WHERE session_id = ? AND question_id = ?",
+                    (status, session_id, question_id),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE qa_records SET status = ?, question_text = ? "
+                    "WHERE session_id = ? AND question_id = ?",
+                    (status, question_text, session_id, question_id),
+                )
             self._conn.commit()
 
     def get_pending_plan_items(self, session_id: str) -> list[QARecordRow]:
