@@ -928,7 +928,11 @@ def serve(
             f"[yellow]Append ?token={web_app.state.viva_token} to the URL, "
             "or send it as the X-Viva-Token header.[/yellow]"
         )
-    uvicorn.run(web_app, host=host, port=port)
+    # Phase 28 (docs/system-design/33-phase-28-log-and-report-fixes-design.md
+    # §33.2): uvicorn's access log must not carry the access token.
+    from viva.web.logging_filters import uvicorn_log_config
+
+    uvicorn.run(web_app, host=host, port=port, log_config=uvicorn_log_config())
 
 
 if __name__ == "__main__":

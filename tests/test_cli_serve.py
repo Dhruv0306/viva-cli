@@ -84,7 +84,12 @@ def test_serve_calls_uvicorn_run_with_host_and_port(mocker, monkeypatch, tmp_pat
     result = runner.invoke(app, ["serve", "--host", "0.0.0.0", "--port", "9001"])
 
     assert result.exit_code == 0
-    run_mock.assert_called_once_with(fake_app, host="0.0.0.0", port=9001)
+    run_mock.assert_called_once()
+    assert run_mock.call_args.args == (fake_app,)
+    assert run_mock.call_args.kwargs["host"] == "0.0.0.0"
+    assert run_mock.call_args.kwargs["port"] == 9001
+    # Phase 28 §33.2: the access log is filtered so it cannot carry the token.
+    assert "viva_access" in run_mock.call_args.kwargs["log_config"]["loggers"]["uvicorn.access"]["filters"]
 
 
 def test_serve_passes_host_through_to_create_app(mocker, monkeypatch, tmp_path):
