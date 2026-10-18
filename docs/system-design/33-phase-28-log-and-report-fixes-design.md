@@ -107,3 +107,27 @@ failure. Full suite, `ruff` and `mypy` clean. No new `Config` field.
   not the judgment. The next real run is the check: look for repeated facts
   in the question list, and for questions skipped that were in fact different.
 - **The report fixes on real data** beyond the two reports that exposed them.
+
+## 33.7 Implementation notes
+
+Tests that fail against the code before them: the log filter (10, including
+one through uvicorn's real logging configuration), the report (9), the judge
+(13 across the orchestrator and the LLM client). Full suite 933 passed, 1
+skipped in the authoring sandbox, and also with every timestamp forced equal
+and `VIVA_ACCESS_TOKEN` set, the two environment differences that broke
+earlier phases on the author's Windows machine. `ruff` and `mypy` clean. No
+new `Config` field.
+
+- **`test_cli_serve.py`** asserted `uvicorn.run` was called with exactly
+  `(app, host, port)`; it now checks those and that the access logger has the
+  filter.
+- **Selection order changed on purpose.** With several findings per question,
+  the report lists the first of each question before the second of any; with
+  one finding per question the order is as before.
+- **The judge is fail-open and has no off switch** (§33.4). If the extra call
+  proves costly on a real run, the change is a `Config` field plus the test
+  fixtures that build one.
+- **Not reproduced:** the token in the log was read from the user's pasted
+  log, not provoked here; the filter is tested through uvicorn's real logging
+  configuration instead.
+

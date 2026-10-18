@@ -315,7 +315,7 @@ viva questiongen https://github.com/<owner>/<repo> [--branch main]
 
 Early build stage — see [`docs/plan.md`](docs/plan.md) for the phased build plan, starting from a Phase 0 walking skeleton through to polish. Not yet ready for general use.
 
-Phases 0-27 are implemented, currently at **v0.5.1** (Phases 24 to 27 are unreleased) (see [`CHANGELOG.md`](CHANGELOG.md)):
+Phases 0-28 are implemented, currently at **v0.5.1** (Phases 24 to 28 are unreleased) (see [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **Phase 0 — walking skeleton.** `viva demo` (still runnable, see below) proved out the two riskiest assumptions before anything else got built: local-model structured-output reliability, and a timer that excludes LLM latency.
 - **Phase 3 — analyze.** Tree-sitter AST extraction and map-reduce Project Profile generation, with a hierarchical-reduce fallback for repos with many modules. [`08-phase-3-analyzer-design.md`](docs/system-design/08-phase-3-analyzer-design.md)
@@ -342,6 +342,7 @@ Phases 0-27 are implemented, currently at **v0.5.1** (Phases 24 to 27 are unrele
 - **Phase 25: container smoke test.** The same job starts the built container, reads the access token from its log and checks the web server (token enforcement, static files, `/api/sessions`), that it runs as the non-root user and can write `./data`. No Ollama involved. [`30-...`](docs/system-design/30-phase-25-container-smoke-test-design.md)
 - **Phase 26: follow-ups before the full run.** The container token requirement is kept and hardened (constant-time compare, security headers, token removed from the address bar, optional fixed `VIVA_ACCESS_TOKEN`); plan replenishment stops when only near-duplicates of asked questions remain; the web UI shows per-file progress during analysis; evaluator citations are validated against the retrieved context; and a retrieval-log summarizer supports the Phase 16 distance follow-up. [`31-...`](docs/system-design/31-phase-26-followups-design.md)
 - **Phase 27: duplicate questions and non-answers.** A word-overlap check runs under the embedding duplicate check; a round of only duplicates is skipped (not asked) once three questions have been asked; a non-answer such as `x` is graded `not_attempted` in code with no model call and no follow-up; report points are no longer repeated or silently cut off; and `scripts/question_similarity.py` prints a session's pairwise question similarity for calibrating the embedding threshold. [`32-...`](docs/system-design/32-phase-27-duplicate-questions-design.md)
+- **Phase 28: log, report and paraphrase fixes.** The access token is masked in uvicorn's access log (and the once-a-second state poll is dropped); report findings are chosen across questions instead of the first few, a bare citation is no longer a finding, and skipped duplicates are not counted as questions; and a model judge decides whether a question whose embedding similarity is 0.80 to 0.90 repeats an earlier one. [`33-...`](docs/system-design/33-phase-28-log-and-report-fixes-design.md)
 
 This throwaway `viva demo` harness (from the original walking skeleton,
 docs/plan.md Phase 0) still exercises the two riskiest assumptions

@@ -9,16 +9,22 @@ for general use."
 
 ## [Unreleased]
 
-Phases 24 to 27: Docker in CI, four follow-ups, then duplicate questions and non-answers. See
+Phases 24 to 28: Docker in CI, four follow-ups, duplicate questions and non-answers, then log, report and paraphrase fixes. See
 [`docs/system-design/29-phase-24-docker-ci-job-design.md`](docs/system-design/29-phase-24-docker-ci-job-design.md),
 [`docs/system-design/30-phase-25-container-smoke-test-design.md`](docs/system-design/30-phase-25-container-smoke-test-design.md)
 and
 [`docs/system-design/31-phase-26-followups-design.md`](docs/system-design/31-phase-26-followups-design.md)
 and
-[`docs/system-design/32-phase-27-duplicate-questions-design.md`](docs/system-design/32-phase-27-duplicate-questions-design.md).
+[`docs/system-design/32-phase-27-duplicate-questions-design.md`](docs/system-design/32-phase-27-duplicate-questions-design.md)
+and
+[`docs/system-design/33-phase-28-log-and-report-fixes-design.md`](docs/system-design/33-phase-28-log-and-report-fixes-design.md).
 
 ### Security
 
+- The access token no longer appears in uvicorn's access log: `token=` query
+  values are masked (`token=***`). A token that was logged before this
+  should be rotated. Successful once-a-second state polls are dropped from
+  the access log as well.
 - The container's access token requirement is kept (no skip-token opt-in) and
   hardened: `GET /` now compares the token in constant time like `/api/*`;
   every response carries `Referrer-Policy: no-referrer`, `nosniff` and
@@ -28,6 +34,16 @@ and
 
 ### Changed
 
+- A question whose embedding similarity to an earlier one is in `[0.80, 0.90)`
+  is now judged by the model (one call, "do these ask for the same fact?"),
+  so reworded duplicates that the 0.90 threshold misses are caught. A failed
+  or unsure judge means the question is asked. Costs at most one extra model
+  call per candidate in that band; there is no setting to turn it off yet.
+- Report strengths and weaknesses are chosen across questions (the first of
+  each, then the second of each, up to the cap) instead of the first ten in
+  order, so a long session is described by all of it. A finding that is only
+  a citation (`simple.c:3-5`) is dropped. `Answered x/y` no longer counts
+  questions skipped as duplicates.
 - A round of questions that are all duplicates of earlier ones is skipped
   (new status `skipped_duplicate_question`, shown in the report) instead of
   asked, once three questions have been asked; before that the old

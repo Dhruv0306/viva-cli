@@ -936,6 +936,8 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after for each
   item; full suite, `ruff` and `mypy` clean; then another real run, the only
   check of the judge's accuracy.
+- **Status:** implemented and unit-tested; another real run is the remaining
+  validation, in particular of the judge.
 
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
