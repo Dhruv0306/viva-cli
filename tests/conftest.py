@@ -50,3 +50,16 @@ def _reset_cli_configured_loggers():
     _reset_noisy_loggers()
     yield
     _reset_noisy_loggers()
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_access_token(monkeypatch):
+    """Phase 27 follow-up. `VIVA_ACCESS_TOKEN` is a real setting (Phase 26):
+    a developer who has it in their shell or in `.env` (`Config.load()`
+    copies `.env` into `os.environ` for the whole process) would otherwise
+    turn on token auth in tests that never asked for it, and `viva serve`
+    would print "(from VIVA_ACCESS_TOKEN)" instead of the generated token.
+    Reproduced on a machine where it was set: 2 failures in
+    test_cli_serve.py that CI, which has no such variable, never saw.
+    Tests that want a token set it themselves, after this runs."""
+    monkeypatch.delenv("VIVA_ACCESS_TOKEN", raising=False)
