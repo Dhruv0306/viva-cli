@@ -294,5 +294,10 @@ history of what was tried and rejected along the way.
   findings chosen across questions, a model judge for paraphrased duplicate
   questions. No new `Config` field.
 
+- **[34-phase-29-skipped-text-and-non-answer-report-design.md](34-phase-29-skipped-text-and-non-answer-report-design.md)**
+  -- the Phase 29 design: keep the generated text of skipped duplicate
+  questions, and surface non-answers in Topics to Revisit and the report
+  header. No new `Config` field.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).

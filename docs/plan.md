@@ -939,6 +939,17 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Status:** implemented and unit-tested; another real run is the remaining
   validation, in particular of the judge.
 
+## Phase 29 -- Skipped-Question Text and Non-Answers in the Report
+- Design doc: `docs/system-design/34-phase-29-skipped-text-and-non-answer-report-design.md`.
+- From the Phase 28 verification run: skipped-duplicate rows had no question
+  text, so nothing skipped could be audited; and a session with two
+  `not_attempted` answers reported no topics to revisit. (1) Store the
+  generated text on skipped-duplicate rows; (2) count `not_attempted`
+  categories in Topics to Revisit and add a "Not attempted: N" header line.
+- Declined for now: INFO logs for rejected duplicates and judge verdicts, so
+  the paraphrase judge's behavior remains unobservable in the log.
+- No new `Config` field.
+
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
   A 13-line, one-function file still gets 10 planned questions, including
