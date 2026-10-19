@@ -9,6 +9,8 @@ for general use."
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-10-19
+
 Phases 24 to 29: Docker in CI, four follow-ups, duplicate questions and non-answers, log, report and paraphrase fixes, then skipped-question text and non-answers in the report. See
 [`docs/system-design/29-phase-24-docker-ci-job-design.md`](docs/system-design/29-phase-24-docker-ci-job-design.md),
 [`docs/system-design/30-phase-25-container-smoke-test-design.md`](docs/system-design/30-phase-25-container-smoke-test-design.md)
