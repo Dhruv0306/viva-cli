@@ -40,7 +40,13 @@ from viva.orchestrator import (
     SessionNotResumableError,
     is_resumable,
 )
-from viva.report import ReportBuilder, render_html, render_json, render_markdown
+from viva.report import (
+    ReportBuilder,
+    render_html,
+    render_json,
+    render_markdown,
+    report_filename,
+)
 from viva.storage import SessionStore
 from viva.voice_io import VoiceDependencyError
 from viva.web.registry import SessionRegistry, TooManyActiveSessionsError
@@ -321,8 +327,8 @@ def create_app(config: Config, host: str = "127.0.0.1", token: str | None = None
             # web UI's "Download .md"/"Download .json" buttons link
             # straight at (static/app.js). Not offered for format=html,
             # which is only ever fetched for on-screen rendering.
-            slug = (session.repo_slug or session.session_id).replace("/", "-")
-            headers = {"Content-Disposition": f'attachment; filename="report-{slug}.{ext}"'}
+            filename = report_filename(session.repo_slug, session.session_id, ext)
+            headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
         return PlainTextResponse(content=text, media_type=media_type, headers=headers)
 
     @app.post("/api/cleanup")

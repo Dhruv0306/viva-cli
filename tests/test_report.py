@@ -743,3 +743,42 @@ def test_the_header_counts_non_answers_in_markdown_and_html_only_when_there_are_
 
 def test_a_correct_answer_alone_still_has_no_topics():
     assert ReportBuilder().build(_session(), [_right("q1", "a")]).topics_to_revisit == []
+
+# -- report download names ---------------------------------------------------
+
+from viva.report import report_filename  # noqa: E402
+
+
+def test_report_filename_has_the_repo_and_the_session_id():
+    assert report_filename("Dhruv0306/throttle4j", "f59980e060aa", "md") == (
+        "report-Dhruv0306-throttle4j_session_f59980e060aa.md"
+    )
+    assert report_filename("Dhruv0306/viva-cli-test-c", "150aadf6f745", "json") == (
+        "report-Dhruv0306-viva-cli-test-c_session_150aadf6f745.json"
+    )
+
+
+def test_two_sessions_on_one_repo_get_different_names():
+    assert report_filename("o/r", "aaa111", "md") != report_filename("o/r", "bbb222", "md")
+
+
+def test_a_session_without_a_repo_slug_is_still_named():
+    assert report_filename(None, "abc123", "md") == "report_session_abc123.md"
+    assert report_filename("", "abc123", "json") == "report_session_abc123.json"
+
+
+@pytest.mark.parametrize(
+    "slug",
+    ['o/r"; evil="x', "o/r\r\nSet-Cookie: x=y", "o/r name", "../../etc/passwd"],
+)
+def test_report_filename_cannot_break_out_of_a_header_or_a_path(slug):
+    name = report_filename(slug, "abc123", "md")
+
+    assert all(c.isalnum() or c in "._-" for c in name)
+    assert "/" not in name and "\\" not in name and '"' not in name
+
+
+def test_a_hostile_session_id_is_sanitized_too():
+    name = report_filename("o/r", 'abc"\n123', "md")
+
+    assert '"' not in name and "\n" not in name

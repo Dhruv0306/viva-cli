@@ -331,6 +331,22 @@ def _render_section(heading: str, items: list[str]) -> str:
     return "\n".join(lines)
 
 
+def report_filename(repo_slug: str | None, session_id: str, ext: str) -> str:
+    """Name of a downloaded report: `report-<owner>-<repo>_session_<id>.<ext>`.
+
+    The session id is in the name so two reports for the same repository
+    (re-runs, or different sessions on different commits) no longer overwrite
+    each other in a downloads folder. Anything outside letters, digits and
+    `._-` in the slug becomes `-`: the name goes into a Content-Disposition
+    header, where a quote or a newline would break it. A session with no
+    repository slug is named `report_session_<id>.<ext>`.
+    """
+    safe_slug = re.sub(r"[^A-Za-z0-9._-]+", "-", (repo_slug or "")).strip("-")
+    stem = f"report-{safe_slug}" if safe_slug else "report"
+    safe_id = re.sub(r"[^A-Za-z0-9._-]+", "-", session_id)
+    return f"{stem}_session_{safe_id}.{ext}"
+
+
 def render_markdown(report: Report) -> str:
     """Renders `report` as the FR26 default Markdown format
     (§13.5): header, coverage summary, strengths/weaknesses/

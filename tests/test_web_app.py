@@ -588,8 +588,8 @@ def test_report_download_sets_content_disposition(mocker, tmp_path):
     md_response = client.get("/api/sessions/sess1/report?format=md&download=true")
     json_response = client.get("/api/sessions/sess1/report?format=json&download=true")
 
-    assert md_response.headers["content-disposition"] == 'attachment; filename="report-o-r.md"'
-    assert json_response.headers["content-disposition"] == 'attachment; filename="report-o-r.json"'
+    assert md_response.headers["content-disposition"] == 'attachment; filename="report-o-r_session_sess1.md"'
+    assert json_response.headers["content-disposition"] == 'attachment; filename="report-o-r_session_sess1.json"'
 
 
 def test_report_without_download_has_no_content_disposition(mocker, tmp_path):

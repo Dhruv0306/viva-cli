@@ -36,6 +36,13 @@ and
 
 ### Changed
 
+- Downloaded reports are named `report-<owner>-<repo>_session_<session id>.md`
+  (or `.json`) instead of `report-<owner>-<repo>.md`, so two reports for the
+  same repository no longer overwrite each other. Characters outside letters,
+  digits and `._-` are replaced with `-`, since the name goes into a
+  Content-Disposition header. A session with no repository slug is
+  `report_session_<id>.md`. `viva report --output` still writes exactly where
+  it is told.
 - A question skipped as a duplicate now keeps its generated text in the
   database (`qa_records.question_text`), so what was skipped can be checked.
   It is not treated as asked anywhere.
