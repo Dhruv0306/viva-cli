@@ -59,6 +59,7 @@ def _good_config() -> dict:
                 "extra_hosts": ["host.docker.internal=host-gateway"],
                 "volumes": [
                     {"type": "bind", "source": "/x/data", "target": "/app/data"},
+                    {"type": "bind", "source": "/x/logs", "target": "/app/logs"},
                     {
                         "type": "volume",
                         "source": "tree_sitter_cache",
@@ -109,6 +110,17 @@ def test_missing_host_gateway_mapping_is_caught() -> None:
     problems = compose_check.check_config(config)
     assert len(problems) == 1
     assert "host.docker.internal" in problems[0]
+
+
+def test_missing_logs_mount_is_caught() -> None:
+    config = _good_config()
+    config["services"]["viva"]["volumes"] = [
+        v for v in config["services"]["viva"]["volumes"] if v["target"] != "/app/logs"
+    ]
+
+    problems = compose_check.check_config(config)
+
+    assert len(problems) == 1 and "/app/logs" in problems[0]
 
 
 def test_missing_service_is_caught() -> None:

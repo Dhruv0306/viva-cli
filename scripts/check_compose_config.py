@@ -58,7 +58,7 @@ def check_config(config: dict[str, Any]) -> list[str]:
         )
 
     mounts = {v.get("target") for v in service.get("volumes", [])}
-    for target in ("/app/data", "/home/viva/.cache/tree-sitter-language-pack"):
+    for target in ("/app/data", "/app/logs", "/home/viva/.cache/tree-sitter-language-pack"):
         if target not in mounts:
             problems.append(f"expected a volume mounted at {target}")
 

@@ -31,6 +31,7 @@ from viva.indexer.store import VectorStore
 from viva.llm_client import LLMClient
 from viva.nonanswer import NON_ANSWER_IMPROVEMENT, NON_ANSWER_SUMMARY, is_non_answer
 from viva.schemas import Classification, ClassificationResult, EvaluationRecord
+from viva.session_logging import session_log_context
 from viva.storage import SessionStore
 
 logger = logging.getLogger(__name__)
@@ -182,7 +183,11 @@ class Evaluator(ClassificationProvider):
             try:
                 if item is _SENTINEL:
                     return
-                self._run_feedback(item)
+                # A new thread does not inherit the context the Orchestrator
+                # set, so the job says which session's log it belongs to
+                # (Phase 30 §35.2).
+                with session_log_context(self._session_id):
+                    self._run_feedback(item)
             except Exception:  # noqa: BLE001 - one bad job must never kill the worker
                 logger.exception("Evaluator worker failed processing %r", item)
                 if item is not _SENTINEL:

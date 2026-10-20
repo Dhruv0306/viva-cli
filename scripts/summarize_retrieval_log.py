@@ -5,9 +5,10 @@ the Phase 16 follow-up in docs/plan.md: is MAX_RETRIEVAL_DISTANCE=0.85 right
 for `error_handling` and `testing_strategy`, which no real data covered?
 
 Reads the `Retrieval for category=...` INFO line every question already
-logs (questiongen/retrieval.py), from the files given or from stdin:
+logs (questiongen/retrieval.py), from the files given or from stdin. Since
+Phase 30 a session's lines are in its own `log_<date>_session_<id>.log`:
 
-    python scripts/summarize_retrieval_log.py logs/*.log
+    python scripts/summarize_retrieval_log.py logs/log_*_session_*.log
     Get-Content logs\\viva.log | python scripts/summarize_retrieval_log.py
 
 and prints, per category, how many retrievals ran, how many ended with no

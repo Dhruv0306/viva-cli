@@ -30,6 +30,7 @@ from viva.ingest import ingest_repo
 from viva.ingest.clone import CloneError, validate_repo_url
 from viva.llm_client import LLMClient, OllamaClient
 from viva.planning import compute_replenished_plan, rank_pending_items
+from viva.session_logging import session_log_context
 from viva.similarity import is_lexical_duplicate
 from viva.profile import ProjectProfile
 from viva.questiongen import build_coverage_plan, generate_question
@@ -205,16 +206,22 @@ class Orchestrator:
         )
         self.ui.session_started(session_id)
 
-        try:
-            profile, collection_name = self._run_setup_pipeline(session_id, repo_url, branch)
-            self._run_planning(session_id, profile, effective_duration_minutes)
-        except Exception as exc:
-            self.store.set_failed(session_id, str(exc))
-            self.ui.error(f"Session setup failed: {exc}")
-            raise
+        # Phase 30 (docs/system-design/35-phase-30-session-logs-and-duplicate-
+        # logging-design.md §35.2): everything logged from here belongs to
+        # this session's own log file.
+        with session_log_context(session_id, release=True):
+            try:
+                profile, collection_name = self._run_setup_pipeline(
+                    session_id, repo_url, branch
+                )
+                self._run_planning(session_id, profile, effective_duration_minutes)
+            except Exception as exc:
+                self.store.set_failed(session_id, str(exc))
+                self.ui.error(f"Session setup failed: {exc}")
+                raise
 
-        self._run_live_session(session_id, profile, collection_name, duration_seconds,
-                                initial_elapsed_seconds=0.0)
+            self._run_live_session(session_id, profile, collection_name, duration_seconds,
+                                    initial_elapsed_seconds=0.0)
         return session_id
 
     def _run_setup_pipeline(
@@ -313,6 +320,10 @@ class Orchestrator:
     # -- viva resume -----------------------------------------------------------
 
     def resume(self, session_id: str) -> None:
+        with session_log_context(session_id, release=True):
+            self._resume(session_id)
+
+    def _resume(self, session_id: str) -> None:
         record = self.store.get_session(session_id)
         if record is None:
             raise SessionNotFoundError(f"No session found with id {session_id!r}.")

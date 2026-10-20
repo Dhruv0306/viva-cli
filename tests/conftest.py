@@ -13,7 +13,7 @@ if str(SRC_DIR) not in sys.path:
 # every test in the suite (most of which have nothing to do with the
 # CLI) to import viva.cli and its typer/rich dependencies just for this
 # fixture. test_cli_logging.py asserts the two stay in sync.
-_NOISY_LOGGER_NAMES = ("httpx", "httpcore", "viva.questiongen.retrieval")
+_NOISY_LOGGER_NAMES = ("httpx", "httpcore", "viva.questiongen.retrieval", "viva.duplicates")
 
 
 def _reset_noisy_loggers():
@@ -24,6 +24,19 @@ def _reset_noisy_loggers():
             handler.close()
         logger.propagate = True
         logger.setLevel(logging.NOTSET)
+
+    # Phase 30: _configure_logging() also puts a SessionLogRouter on the root
+    # logger (and on each logger above) and remembers it in a module global.
+    # Left behind, it would write real log files into whatever directory the
+    # next CLI-invoking test happens to run in.
+    import viva.session_logging as session_logging
+
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        if isinstance(handler, session_logging.SessionLogRouter):
+            root.removeHandler(handler)
+            handler.close()
+    session_logging._router = None
 
 
 @pytest.fixture(autouse=True)

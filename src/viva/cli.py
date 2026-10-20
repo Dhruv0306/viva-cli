@@ -46,6 +46,7 @@ from viva.phase0_demo import run_demo
 from viva.profile import ProjectProfile
 from viva.questiongen import generate_all
 from viva.report import ReportBuilder, render_json, render_markdown
+from viva.session_logging import current_session_id, install_session_logging
 from viva.session_ui import RichSessionUI
 from viva.storage import SessionStore
 from viva.voice_io import LocalVoiceIO, VoiceDependencyError, setup_models
@@ -67,7 +68,7 @@ def _version_callback(value: bool) -> None:
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _LOG_RETENTION_DAYS = 3
-_NOISY_LOGGER_NAMES = ("httpx", "httpcore", "viva.questiongen.retrieval")
+_NOISY_LOGGER_NAMES = ("httpx", "httpcore", "viva.questiongen.retrieval", "viva.duplicates")
 
 
 def _configure_logging() -> None:
@@ -120,14 +121,27 @@ def _configure_logging() -> None:
             # starting.
             pass
 
+    formatter = logging.Formatter(_LOG_FORMAT)
     log_path = logs_dir / f"log_{dt.date.today():%Y_%m_%d}.log"
     file_handler = logging.FileHandler(log_path)
-    file_handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+    file_handler.setFormatter(formatter)
+    # Phase 30 (docs/system-design/35-phase-30-session-logs-and-duplicate-
+    # logging-design.md §35.2): a record logged while a session is running
+    # goes to that session's own file (below), so the per-day file keeps
+    # only what happens outside any session and the two never double up.
+    file_handler.addFilter(lambda record: current_session_id() is None)
+    noisy_loggers = []
     for name in _NOISY_LOGGER_NAMES:
         noisy_logger = logging.getLogger(name)
         noisy_logger.setLevel(logging.INFO)
         noisy_logger.propagate = False
         noisy_logger.addHandler(file_handler)
+        noisy_loggers.append(noisy_logger)
+
+    # One file per session: log_<date>_session_<id>.log. The router sits on
+    # the root logger (every viva logger propagates there) and on the noisy
+    # loggers, which do not.
+    install_session_logging(logs_dir, formatter, (logging.getLogger(), *noisy_loggers))
 
 
 @app.callback()
