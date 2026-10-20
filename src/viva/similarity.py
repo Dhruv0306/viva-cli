@@ -50,6 +50,23 @@ def word_overlap(a: str, b: str) -> float:
     return len(tokens_a & tokens_b) / len(tokens_a | tokens_b)
 
 
+def find_lexical_duplicate(
+    candidate: str,
+    asked: list[str],
+    threshold: float = DEFAULT_LEXICAL_DUPLICATE_THRESHOLD,
+) -> str | None:
+    """The already-asked question that `candidate` overlaps most, if that
+    overlap is at or above `threshold`; else `None`. (Phase 30: the caller
+    now logs *which* question a duplicate matched.)"""
+    best_score = 0.0
+    best: str | None = None
+    for earlier in asked:
+        score = word_overlap(candidate, earlier)
+        if score >= threshold and score > best_score:
+            best_score, best = score, earlier
+    return best
+
+
 def is_lexical_duplicate(
     candidate: str,
     asked: list[str],
@@ -57,4 +74,4 @@ def is_lexical_duplicate(
 ) -> bool:
     """True if `candidate` overlaps any already-asked question at or above
     `threshold`."""
-    return any(word_overlap(candidate, earlier) >= threshold for earlier in asked)
+    return find_lexical_duplicate(candidate, asked, threshold) is not None

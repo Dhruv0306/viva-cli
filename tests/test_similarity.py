@@ -99,3 +99,21 @@ def test_is_lexical_duplicate_checks_every_earlier_question():
 def test_threshold_is_respected(threshold, expected):
     # q_05 / q_05_f1 overlap at about 0.9.
     assert is_lexical_duplicate(REAL_SESSION["q_05_f1"], [REAL_SESSION["q_05"]], threshold) is expected
+
+
+def test_find_lexical_duplicate_returns_the_earlier_question_it_matched():
+    from viva.similarity import find_lexical_duplicate
+
+    asked = [REAL_SESSION["q_01"], REAL_SESSION["q_05"], REAL_SESSION["q_07"]]
+
+    assert find_lexical_duplicate(REAL_SESSION["q_05_f1"], asked) == REAL_SESSION["q_05"]
+    assert find_lexical_duplicate(REAL_SESSION["q_04"], asked) is None
+
+
+def test_find_lexical_duplicate_prefers_the_closest_match():
+    from viva.similarity import find_lexical_duplicate
+
+    close = REAL_SESSION["q_05"]
+    far = "How does the main function format the output string using printf and the loop variable i?"
+
+    assert find_lexical_duplicate(REAL_SESSION["q_05_f1"], [far, close]) == close

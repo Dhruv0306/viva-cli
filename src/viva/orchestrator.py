@@ -31,7 +31,7 @@ from viva.ingest.clone import CloneError, validate_repo_url
 from viva.llm_client import LLMClient, OllamaClient
 from viva.planning import compute_replenished_plan, rank_pending_items
 from viva.session_logging import session_log_context
-from viva.similarity import is_lexical_duplicate
+from viva.similarity import find_lexical_duplicate
 from viva.profile import ProjectProfile
 from viva.questiongen import build_coverage_plan, generate_question
 from viva.questiongen.models import QuestionPlanItem
@@ -50,6 +50,12 @@ from viva.storage.session_store import (
 from viva.timer import AnswerTimer
 
 logger = logging.getLogger(__name__)
+
+# Phase 30 (docs/system-design/35-phase-30-session-logs-and-duplicate-logging-
+# design.md §35.3): the detail of every duplicate decision. A separate logger
+# so it can be file-only (see viva.cli._NOISY_LOGGER_NAMES): one line per
+# rejected candidate and per judge call would drown the live terminal.
+duplicates_logger = logging.getLogger("viva.duplicates")
 
 # Terminal states that make a session's `IN_PROGRESS` loop stop asking new
 # questions (design.md §2).
@@ -106,6 +112,12 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
     if norm_a == 0 or norm_b == 0:
         return 0.0
     return dot / (norm_a * norm_b)
+
+
+def _brief(text: str, limit: int = 160) -> str:
+    """One line of a question for a log: whitespace collapsed, cut at `limit`."""
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 3] + "..."
 
 
 class OrchestratorError(RuntimeError):
@@ -466,13 +478,18 @@ class Orchestrator:
                     # Two layers (Phase 27 §32.2): word overlap, which needs
                     # no model and catches a near-verbatim rephrase, then
                     # the embedding check for paraphrases.
-                    is_duplicate = (
-                        is_lexical_duplicate(generated.question_text, asked_texts)
-                        or self._is_semantic_duplicate(candidate_vec)
-                        or self._is_paraphrase_duplicate(
-                            session_id, generated.question_text, candidate_vec
-                        )
+                    duplicate_of = self._duplicate_reason(
+                        session_id, generated.question_text, candidate_vec, asked_texts
                     )
+                    is_duplicate = duplicate_of is not None
+                    if duplicate_of is not None:
+                        duplicates_logger.info(
+                            "Rejected duplicate for session %s (%s): %s | matches: %s",
+                            session_id,
+                            duplicate_of[0],
+                            _brief(generated.question_text),
+                            _brief(duplicate_of[1]),
+                        )
 
                 if not is_duplicate:
                     selected_item = candidate
@@ -520,6 +537,17 @@ class Orchestrator:
                     continue
                 selected_item, question_text, grounding_chunk_ids, fallback_vec = fallback
                 self._question_embeddings[selected_item.question_id] = fallback_vec
+                # Every candidate this round was a duplicate, and fewer than
+                # _MIN_QUESTIONS_BEFORE_SKIPPING_DUPLICATES have been asked, so
+                # the last one is asked anyway (Phase 27 §32.3). Said here so a
+                # "Rejected duplicate" line followed by this question is not a
+                # contradiction.
+                duplicates_logger.info(
+                    "Asking a duplicate anyway for session %s (fewer than %d questions asked): %s",
+                    session_id,
+                    _MIN_QUESTIONS_BEFORE_SKIPPING_DUPLICATES,
+                    _brief(question_text),
+                )
 
             question_number += 1
             # FR17/FR24: this UPDATE + commit() is a real disk write
@@ -682,38 +710,71 @@ class Orchestrator:
             ):
                 self._question_embeddings[record.question_id] = self._embed_text(record.question_text)
 
-    def _is_paraphrase_duplicate(
-        self, session_id: str, candidate_text: str, candidate_vec: list[float]
-    ) -> bool:
-        """Ask the model whether the candidate repeats its nearest asked
-        question, but only when the embedding similarity is in the band the
-        score cannot settle. One call at most. Any failure, or no opinion,
-        means "not a duplicate": a broken judge never shortens a session."""
+    def _nearest_asked(
+        self, session_id: str, candidate_vec: list[float]
+    ) -> tuple[str, float, str] | None:
+        """(question id, cosine similarity, text) of the asked question
+        nearest the candidate by embedding, or None if none has been cached."""
         nearest: tuple[str, float] | None = None
         for question_id, cached_vec in self._question_embeddings.items():
             similarity = _cosine_similarity(candidate_vec, cached_vec)
             if nearest is None or similarity > nearest[1]:
                 nearest = (question_id, similarity)
         if nearest is None:
-            return False
+            return None
         question_id, similarity = nearest
-        if not (_PARAPHRASE_CHECK_FLOOR <= similarity < self.config.question_similarity_threshold):
-            return False
-        earlier_text = next(
+        text = next(
             (r.question_text for r in self.store.get_qa_records(session_id) if r.question_id == question_id),
             None,
         )
-        if not earlier_text:
-            return False
+        return question_id, similarity, text or ""
+
+    def _duplicate_reason(
+        self,
+        session_id: str,
+        candidate_text: str,
+        candidate_vec: list[float],
+        asked_texts: list[str],
+    ) -> tuple[str, str] | None:
+        """Why `candidate_text` repeats an earlier question, as (reason,
+        the earlier question's text), or None if it does not. Three layers,
+        cheapest first: word overlap, embedding similarity at or above
+        QUESTION_SIMILARITY_THRESHOLD, then (Phase 28 §33.4) a model judge
+        for the band just below it."""
+        matched = find_lexical_duplicate(candidate_text, asked_texts)
+        if matched is not None:
+            return "word overlap", matched
+
+        nearest = self._nearest_asked(session_id, candidate_vec)
+        if nearest is None:
+            return None
+        question_id, similarity, earlier_text = nearest
+        threshold = self.config.question_similarity_threshold
+        if similarity >= threshold:
+            return f"embedding similarity {similarity:.3f} to {question_id}", earlier_text
+        if similarity < _PARAPHRASE_CHECK_FLOOR or not earlier_text:
+            return None
+
+        # In the band the score cannot settle: ask the model, once. Any
+        # failure, or no opinion, means "not a duplicate": a broken judge
+        # never shortens a session.
         try:
             verdict = self.llm_client.same_question(earlier_text, candidate_text)
-        except Exception:  # noqa: BLE001 - see the docstring
+        except Exception:  # noqa: BLE001 - see above
             logger.debug("Paraphrase judge raised; treating the candidate as new", exc_info=True)
-            return False
-        logger.debug(
-            "Paraphrase judge for session %s: similarity %.3f -> %s", session_id, similarity, verdict
+            verdict = None
+        duplicates_logger.info(
+            "Paraphrase judge for session %s: similarity %.3f to %s -> %s | candidate: %s | earlier: %s",
+            session_id,
+            similarity,
+            question_id,
+            {True: "same fact", False: "different fact", None: "no opinion"}[verdict if isinstance(verdict, bool) else None],
+            _brief(candidate_text),
+            _brief(earlier_text),
         )
-        return verdict is True
+        if verdict is True:
+            return f"model judge, similarity {similarity:.3f} to {question_id}", earlier_text
+        return None
 
     def _is_semantic_duplicate(self, candidate_vec: list[float]) -> bool:
         """FR15's third and most accurate duplicate-avoidance layer --

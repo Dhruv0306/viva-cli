@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -2149,3 +2150,107 @@ def test_a_skipped_text_is_not_in_the_avoid_list_or_the_resume_embedding_cache(t
     orch._seed_embedding_cache(session_id)
     assert "q5" not in orch._question_embeddings
     assert "q4" in orch._question_embeddings
+
+
+# -- Phase 30: duplicate logging and per-session files (docs/system-design/
+# 35-phase-30-session-logs-and-duplicate-logging-design.md §35.3) ---------------
+
+def _duplicates_log(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "viva.duplicates"]
+
+
+def test_a_word_overlap_rejection_is_logged_with_the_reason_and_both_questions(tmp_path, monkeypatch, caplog):
+    with caplog.at_level("INFO", logger="viva.duplicates"):
+        _run_scripted_session(
+            tmp_path, monkeypatch,
+            {"q1": _RETURN_VALUE_Q, "q2": _RETURN_VALUE_REPHRASED, "q3": "Why does the loop stop at eleven and not ten?"},
+            answers=3,
+        )
+
+    messages = _duplicates_log(caplog)
+    rejected = [m for m in messages if m.startswith("Rejected duplicate")]
+    # The rephrase is rejected each round it is generated (behind a novel
+    # question first, then once more when it is all that is left).
+    assert rejected and all("(word overlap)" in m for m in rejected)
+    assert "utilize the return value" in rejected[0] and "use the return value" in rejected[0]
+    # Fewer than 3 questions were asked, so it is asked anyway, and the log says so.
+    assert any(m.startswith("Asking a duplicate anyway") and "utilize the return value" in m for m in messages)
+
+
+def test_an_embedding_rejection_is_logged_with_the_similarity_and_the_matched_question_id(tmp_path, monkeypatch, caplog):
+    judge = _Judge(verdict=False)
+    with caplog.at_level("INFO", logger="viva.duplicates"):
+        _run_with_judge(tmp_path, monkeypatch, 0.92, judge)
+
+    rejected = [m for m in _duplicates_log(caplog) if m.startswith("Rejected duplicate")]
+    assert len(rejected) == 1
+    assert "embedding similarity 0.920 to q1" in rejected[0]
+
+
+def test_a_judge_that_says_same_fact_is_logged_twice_the_call_and_the_rejection(tmp_path, monkeypatch, caplog):
+    with caplog.at_level("INFO", logger="viva.duplicates"):
+        _run_with_judge(tmp_path, monkeypatch, 0.85, _Judge(verdict=True))
+
+    messages = _duplicates_log(caplog)
+    judged = [m for m in messages if m.startswith("Paraphrase judge")]
+    rejected = [m for m in messages if m.startswith("Rejected duplicate")]
+    assert len(judged) == 1 and "similarity 0.850 to q1 -> same fact" in judged[0]
+    assert len(rejected) == 1 and "model judge, similarity 0.850 to q1" in rejected[0]
+
+
+def test_a_judge_that_says_different_is_logged_and_nothing_is_rejected(tmp_path, monkeypatch, caplog):
+    with caplog.at_level("INFO", logger="viva.duplicates"):
+        _run_with_judge(tmp_path, monkeypatch, 0.85, _Judge(verdict=False))
+
+    messages = _duplicates_log(caplog)
+    assert any("-> different fact" in m for m in messages)
+    assert not any(m.startswith("Rejected duplicate") for m in messages)
+
+
+@pytest.mark.parametrize("judge, wording", [(_Judge(raises=True), "no opinion"), (_Judge(verdict=None), "no opinion")])
+def test_a_judge_failure_is_logged_as_no_opinion(tmp_path, monkeypatch, caplog, judge, wording):
+    with caplog.at_level("INFO", logger="viva.duplicates"):
+        _run_with_judge(tmp_path, monkeypatch, 0.85, judge)
+
+    assert any(wording in m for m in _duplicates_log(caplog))
+
+
+def test_the_judge_is_not_logged_when_it_was_never_called(tmp_path, monkeypatch, caplog):
+    with caplog.at_level("INFO", logger="viva.duplicates"):
+        _run_with_judge(tmp_path, monkeypatch, 0.5, _Judge(verdict=True))
+
+    assert _duplicates_log(caplog) == []
+
+
+def test_a_long_question_is_cut_in_the_log_line(tmp_path, monkeypatch, caplog):
+    from viva.orchestrator import _brief
+
+    assert _brief("a   b\n c") == "a b c"
+    assert _brief("x" * 500).endswith("...") and len(_brief("x" * 500)) == 160
+
+
+def test_a_session_started_through_the_orchestrator_writes_its_own_log_file(tmp_path, monkeypatch, caplog):
+    import datetime as dt
+
+    import viva.session_logging as session_logging
+
+    logs = tmp_path / "logs"
+    router = session_logging.install_session_logging(
+        logs, logging.Formatter("%(levelname)s %(name)s: %(message)s"), (logging.getLogger("viva"),),
+    )
+    logging.getLogger("viva").setLevel(logging.INFO)
+    try:
+        store, session_id, _ui = _run_scripted_session(
+            tmp_path, monkeypatch,
+            {"q1": _RETURN_VALUE_Q, "q2": _RETURN_VALUE_REPHRASED, "q3": "Why does the loop stop at eleven and not ten?"},
+            answers=3,
+        )
+    finally:
+        logging.getLogger("viva").removeHandler(router)
+        router.close()
+        session_logging._router = None
+
+    path = logs / f"log_{dt.date.today():%Y_%m_%d}_session_{session_id}.log"
+    text = path.read_text(encoding="utf-8")
+    assert "viva.duplicates: Rejected duplicate" in text
+    assert session_id in text
