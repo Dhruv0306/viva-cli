@@ -951,6 +951,20 @@ Each phase is independently testable and produces a working, demoable slice.
 - No new `Config` field.
 - **Status:** implemented and unit-tested; the next real run is the check.
 
+## Phase 30 -- Session Logs and Duplicate Logging
+- Design doc: `docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`.
+- (1) One log file per session, `logs/log_<date>_session_<id>.log`, holding
+  every viva log record emitted while the session ran, routed by a context
+  variable the Orchestrator and the Evaluator's worker set; the per-day file
+  keeps only records outside a session; `./logs` is mounted in compose.
+  (2) A `viva.duplicates` logger (file only) records each rejected duplicate
+  with its reason and the matched question, each paraphrase-judge call and
+  verdict, and each duplicate asked anyway.
+- No new `Config` field.
+- **Exit criteria:** tests that fail before and pass after; full suite, `ruff`
+  and `mypy` clean; then a real run, the only check of the Docker mount and of
+  the judge's verdicts.
+
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
   A 13-line, one-function file still gets 10 planned questions, including

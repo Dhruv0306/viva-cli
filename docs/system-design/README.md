@@ -299,5 +299,11 @@ history of what was tried and rejected along the way.
   questions, and surface non-answers in Topics to Revisit and the report
   header. No new `Config` field.
 
+- **[35-phase-30-session-logs-and-duplicate-logging-design.md](35-phase-30-session-logs-and-duplicate-logging-design.md)**
+  -- the Phase 30 design: one log file per session named
+  `log_<date>_session_<id>.log`, and a file-only `viva.duplicates` logger that
+  records every duplicate decision and paraphrase-judge verdict. No new
+  `Config` field.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).
