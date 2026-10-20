@@ -964,6 +964,7 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** tests that fail before and pass after; full suite, `ruff`
   and `mypy` clean; then a real run, the only check of the Docker mount and of
   the judge's verdicts.
+- **Status:** implemented and unit-tested; a real run is the remaining validation.
 
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**

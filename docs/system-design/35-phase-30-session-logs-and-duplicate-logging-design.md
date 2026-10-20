@@ -114,3 +114,26 @@ line above; and the compose checker requiring the logs mount. Full suite,
   tests and in a scripted session, not under many concurrent web sessions.
 - **The judge itself.** This makes its behavior readable; it does not say
   whether it is good. That needs a run and a reader.
+
+## 35.6 Implementation notes
+
+Full suite 977 passed, 1 skipped in the authoring sandbox, also with every
+timestamp forced equal and `VIVA_ACCESS_TOKEN` set; `ruff` and `mypy` clean.
+The new tests fail against the code before them (the duplicate-logging tests
+and the router tests; the wiring tests fail without the Orchestrator and
+Evaluator context).
+
+- **The suite-wide logger reset** (`tests/conftest.py`) now also removes the
+  router from the root logger and clears the module global. Without it a CLI
+  test would leave a router writing real files into whichever directory the
+  next test ran in, the same class of leak Phase 17's fixture exists for.
+- **The noisy-logger list is duplicated** in `conftest.py` and `viva/cli.py`
+  on purpose (a test pins that they match); `viva.duplicates` was added to
+  both.
+- **A duplicate can be logged as rejected more than once.** The same
+  candidate is regenerated in later rounds, and each time it is rejected the
+  line is written; the "asked a duplicate anyway" line says when it is finally
+  asked. That is accurate, not a bug.
+- **Not done:** the per-day name was not changed beyond adding the session
+  file; no Windows or Docker run was possible here.
+

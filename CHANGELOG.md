@@ -9,6 +9,26 @@ for general use."
 
 ## [Unreleased]
 
+Phase 30. See
+[`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md).
+
+### Added
+
+- One log file per session: `logs/log_<YYYY_MM_DD>_session_<id>.log`, holding
+  every log record emitted while that session ran, from any logger. The
+  per-day `log_<date>.log` now holds only records outside a session, so
+  nothing is written twice. `./logs` is mounted in `docker-compose.yml`, so
+  the files are readable on the host.
+- A file-only `viva.duplicates` logger: each rejected duplicate question with
+  its reason (word overlap, embedding similarity, or the model judge) and the
+  question it matched, every paraphrase-judge call and verdict (including
+  "different fact" and "no opinion"), and each duplicate asked anyway.
+
+### Changed
+
+- `scripts/summarize_retrieval_log.py` is now pointed at the per-session
+  files (`logs/log_*_session_*.log`).
+
 ## [0.6.0] - 2026-10-19
 
 Phases 24 to 29: Docker in CI, four follow-ups, duplicate questions and non-answers, log, report and paraphrase fixes, then skipped-question text and non-answers in the report. See
