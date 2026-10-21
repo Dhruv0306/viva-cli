@@ -1887,13 +1887,17 @@ def _run_scripted_session(
         for n, qid in enumerate(texts_by_id)
     ]
     monkeypatch.setattr(orchestrator_module, "build_coverage_plan", lambda *a, **kw: list(plan))
-    monkeypatch.setattr(
-        orchestrator_module, "generate_question",
-        lambda plan_item, *a, **kw: GeneratedQuestion(
+    generated_ids: list[str] = []
+
+    def _generate(plan_item, *a, **kw):
+        generated_ids.append(plan_item.id)  # one entry per model call to write a question
+        return GeneratedQuestion(
             plan_item=plan_item, question_text=texts_by_id[plan_item.id], grounding_chunk_ids=["c1"]
-        ),
-    )
+        )
+
+    monkeypatch.setattr(orchestrator_module, "generate_question", _generate)
     ui = _RecordingUI(answers=[f"a{n}" for n in range(answers)])
+    ui.generated_ids = generated_ids
     store = SessionStore(str(tmp_path / "viva.db"))
     orch = Orchestrator(
         config=config, session_store=store, ui=ui,
@@ -2256,8 +2260,80 @@ def test_a_session_started_through_the_orchestrator_writes_its_own_log_file(tmp_
     assert session_id in text
 
 
-# -- Phase 31: resume log (docs/system-design/36-phase-31-resume-log-and-early-
-# skip-design.md §36.3) ---------------------------------------------------------
+# -- Phase 31: early skip and resume log (docs/system-design/36-phase-31-resume-
+# log-and-early-skip-design.md §36.2, §36.3) -----------------------------------
+
+_NOVEL_A = "What is the purpose of the retry loop in the HTTP client?"
+_NOVEL_B = "Which database holds the persisted sessions and why?"
+_NOVEL_C = "Why is the configuration loaded from environment variables?"
+_NOVEL_D = "How are errors from the clone step reported to the user?"
+
+
+def test_once_three_are_asked_a_duplicate_is_skipped_the_round_it_is_rejected(tmp_path, monkeypatch):
+    """Before this, a duplicate that lost to a novel candidate stayed pending
+    and was regenerated every round, almost always with the same text."""
+    store, session_id, ui = _run_scripted_session(
+        tmp_path, monkeypatch,
+        {"q1": _NOVEL_A, "q2": _NOVEL_B, "q3": _NOVEL_C, "q4": _NOVEL_A, "q5": _NOVEL_D},
+        answers=4,
+    )
+    records = {r.question_id: r for r in store.get_qa_records(session_id)}
+
+    assert records["q4"].status == "skipped_duplicate_question"
+    assert records["q4"].question_text == _NOVEL_A  # what was skipped is kept
+    assert records["q5"].status == "answered"
+    assert ui.generated_ids.count("q4") == 1  # not regenerated in later rounds
+
+
+def test_below_three_asked_a_rejected_duplicate_is_still_retried_later(tmp_path, monkeypatch):
+    """The floor (Phase 27 §32.3) is unchanged: a session must never be left
+    with a couple of questions because a duplicate was dropped early."""
+    store, session_id, ui = _run_scripted_session(
+        tmp_path, monkeypatch,
+        {"q1": _NOVEL_A, "q2": _NOVEL_A, "q3": _NOVEL_B},
+        answers=3,
+    )
+    records = {r.question_id: r for r in store.get_qa_records(session_id)}
+
+    assert records["q2"].status == "answered"  # asked anyway once nothing else was left
+    assert ui.generated_ids.count("q2") == 2   # rejected behind q3, then regenerated
+
+
+def test_a_judge_flagged_duplicate_is_skipped_early_too(tmp_path, monkeypatch):
+    table = _VectorTable(
+        {
+            _Q1: [1.0, 0.0, 0.0, 0.0, 0.0],
+            _Q2: [0.0, 1.0, 0.0, 0.0, 0.0],
+            _Q3: [0.0, 0.0, 1.0, 0.0, 0.0],
+            _REPHRASE: [0.85, 0.0, 0.0, (1 - 0.85**2) ** 0.5, 0.0],
+            _NOVEL_D: [0.0, 0.0, 0.0, 0.0, 1.0],
+        }
+    )
+    judge = _Judge(verdict=True)
+
+    store, session_id, ui = _run_scripted_session(
+        tmp_path, monkeypatch,
+        {"q1": _Q1, "q2": _Q2, "q3": _Q3, "q4": _REPHRASE, "q5": _NOVEL_D},
+        answers=4, embedding_client=table, llm_client=judge,
+    )
+    records = {r.question_id: r.status for r in store.get_qa_records(session_id)}
+
+    assert records["q4"] == "skipped_duplicate_question"
+    assert records["q5"] == "answered"
+    assert ui.generated_ids.count("q4") == 1
+    assert len(judge.calls) == 1  # judged once, not once per round
+
+
+def test_early_skip_is_logged_with_the_count(tmp_path, monkeypatch, caplog):
+    with caplog.at_level("INFO", logger="viva.orchestrator"):
+        _run_scripted_session(
+            tmp_path, monkeypatch,
+            {"q1": _NOVEL_A, "q2": _NOVEL_B, "q3": _NOVEL_C, "q4": _NOVEL_A, "q5": _NOVEL_D},
+            answers=4,
+        )
+
+    assert any("Skipped 1 candidate question(s)" in r.getMessage() for r in caplog.records)
+
 
 def test_resume_logs_where_the_session_picks_up(tmp_path, monkeypatch, caplog):
     from viva.profile import ProjectProfile

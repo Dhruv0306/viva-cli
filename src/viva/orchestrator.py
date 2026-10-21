@@ -534,20 +534,7 @@ class Orchestrator:
                     # in the report, never silently dropped) and loop; once
                     # nothing new is left the session ends through the
                     # usual replenish / QUESTIONS_EXHAUSTED path.
-                    for duplicate, duplicate_text in duplicate_candidates:
-                        # Phase 29 §34.2: keep what was skipped.
-                        self.store.mark_item_status(
-                            session_id,
-                            duplicate.question_id,
-                            SKIPPED_DUPLICATE_QUESTION,
-                            question_text=duplicate_text,
-                        )
-                    logger.info(
-                        "Skipped %d candidate question(s) for session %s: each duplicates an "
-                        "earlier question",
-                        len(duplicate_candidates),
-                        session_id,
-                    )
+                    self._skip_duplicates(session_id, duplicate_candidates)
                     continue
                 selected_item, question_text, grounding_chunk_ids, fallback_vec = fallback
                 self._question_embeddings[selected_item.question_id] = fallback_vec
@@ -562,6 +549,19 @@ class Orchestrator:
                     _MIN_QUESTIONS_BEFORE_SKIPPING_DUPLICATES,
                     _brief(question_text),
                 )
+
+            elif duplicate_candidates and (
+                self._asked_count(session_id) >= _MIN_QUESTIONS_BEFORE_SKIPPING_DUPLICATES
+            ):
+                # Phase 31 (docs/system-design/36-phase-31-resume-log-and-
+                # early-skip-design.md §36.2): a novel question was found,
+                # and the duplicates that ranked ahead of it this round are
+                # skipped now instead of staying pending. Left pending, each
+                # was regenerated every round, almost always with the same
+                # text (13 of 39 rejections in a real session were identical
+                # to a question already asked, one of them 6 times), costing
+                # a model call and an embedding call each time.
+                self._skip_duplicates(session_id, duplicate_candidates)
 
             question_number += 1
             # FR17/FR24: this UPDATE + commit() is a real disk write
@@ -834,6 +834,25 @@ class Orchestrator:
             for r in self.store.get_qa_records(session_id)
             if r.status in (ASKED, ANSWERED) and (r.target_file or r.target_module)
         }
+
+    def _skip_duplicates(
+        self, session_id: str, duplicates: list[tuple[QARecordRow, str]]
+    ) -> None:
+        """Mark each rejected duplicate skipped, keeping its generated text
+        (Phase 29 §34.2), and say so."""
+        for duplicate, duplicate_text in duplicates:
+            self.store.mark_item_status(
+                session_id,
+                duplicate.question_id,
+                SKIPPED_DUPLICATE_QUESTION,
+                question_text=duplicate_text,
+            )
+        logger.info(
+            "Skipped %d candidate question(s) for session %s: each duplicates an "
+            "earlier question",
+            len(duplicates),
+            session_id,
+        )
 
     def _answered_count(self, session_id: str) -> int:
         return sum(1 for r in self.store.get_qa_records(session_id) if r.status == ANSWERED)
