@@ -119,3 +119,22 @@ a duplicate is still retried (generated twice) and asked anyway. Full suite,
   questions, as in the Phase 30 run.
 - **The saving in model calls.** Counted by the number of `/api/chat` and
   `/api/embed` lines in a session log before and after; not measured here.
+
+## 36.7 Implementation notes
+
+Full suite 983 passed, 1 skipped in the authoring sandbox, also with every
+timestamp forced equal and `VIVA_ACCESS_TOKEN` set; `ruff` and `mypy` clean.
+Four of the new tests fail against the code before them (early skip, judge
+early skip, and the two resume-line tests); the early-skip log test and the
+floor test pass on both, the first because an all-duplicates round already
+logged the same message and the second because it pins behavior that must not
+change.
+
+- **The test helper counts generation calls.** `_run_scripted_session` now
+  records one entry per call to `generate_question`, on `ui.generated_ids`,
+  which is how "generated once, not once per round" is asserted.
+- **Two commits, one file.** The resume line and the early skip both touch
+  `orchestrator.py`; they were committed separately so either can be dropped.
+- **Not measured:** the saving. A session log's `/api/chat` and `/api/embed`
+  line counts, before and after, are the measure (§36.6).
+

@@ -9,8 +9,10 @@ for general use."
 
 ## [Unreleased]
 
-Phase 30. See
-[`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md).
+Phases 30 and 31. See
+[`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md)
+and
+[`docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md).
 
 ### Added
 
@@ -26,6 +28,14 @@ Phase 30. See
 
 ### Changed
 
+- Once 3 questions have been asked, a duplicate question is skipped in the
+  round it is rejected instead of staying pending and being regenerated every
+  round (a real session rejected 39 candidates for 20 questions asked, 13
+  identical to one already asked). Below 3 asked, nothing changes. What counts
+  as a duplicate is unchanged.
+- A resumed session logs one line, `Resuming session <id> from status ...: N
+  question(s) answered, M pending, S of D answer-seconds used`, so the session's
+  log shows where the two runs join.
 - `scripts/summarize_retrieval_log.py` is now pointed at the per-session
   files (`logs/log_*_session_*.log`).
 
