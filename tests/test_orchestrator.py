@@ -2254,3 +2254,63 @@ def test_a_session_started_through_the_orchestrator_writes_its_own_log_file(tmp_
     text = path.read_text(encoding="utf-8")
     assert "viva.duplicates: Rejected duplicate" in text
     assert session_id in text
+
+
+# -- Phase 31: resume log (docs/system-design/36-phase-31-resume-log-and-early-
+# skip-design.md §36.3) ---------------------------------------------------------
+
+def test_resume_logs_where_the_session_picks_up(tmp_path, monkeypatch, caplog):
+    from viva.profile import ProjectProfile
+
+    config = _config(tmp_path)
+    _patch_pipeline(monkeypatch)
+    ui = FakeSessionUI(answers=["a1", "a2"])
+    orch, store = _make_orchestrator(tmp_path, config, ui)
+    profile = ProjectProfile.build(_fake_ingest_result(), _fake_analysis_result())
+    profile_path = tmp_path / "sess1-profile.json"
+    profile.save(profile_path)
+    store.create_session("sess1", "https://github.com/owner/repo", "main", None, 1800)
+    store.set_pipeline_artifacts(
+        "sess1", repo_slug="owner/repo", commit_sha="abc123",
+        collection_name="owner--repo-abc123", profile_path=str(profile_path),
+    )
+    store.save_plan("sess1", [
+        QuestionPlanItem(id="q1", category="architecture", target_module=None),
+        QuestionPlanItem(id="q2", category="architecture", target_module=None),
+    ])
+    store.update_status("sess1", "IN_PROGRESS")
+    monkeypatch.setattr(orch, "_replenish_plan", lambda *a, **kw: False)
+
+    with caplog.at_level("INFO", logger="viva.orchestrator"):
+        orch.resume("sess1")
+
+    resumed = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Resuming session")]
+    assert len(resumed) == 1
+    assert "Resuming session sess1 from status IN_PROGRESS: 0 question(s) answered, 2 pending" in resumed[0]
+    assert "0 of 1800 answer-seconds used" in resumed[0]
+
+
+def test_resume_log_mentions_a_requeued_unanswered_question(tmp_path, monkeypatch, caplog):
+    from viva.profile import ProjectProfile
+
+    config = _config(tmp_path)
+    _patch_pipeline(monkeypatch)
+    orch, store = _make_orchestrator(tmp_path, config, FakeSessionUI(answers=["a1"]))
+    profile = ProjectProfile.build(_fake_ingest_result(), _fake_analysis_result())
+    profile_path = tmp_path / "sess1-profile.json"
+    profile.save(profile_path)
+    store.create_session("sess1", "https://github.com/owner/repo", "main", None, 1800)
+    store.set_pipeline_artifacts(
+        "sess1", repo_slug="owner/repo", commit_sha="abc123",
+        collection_name="owner--repo-abc123", profile_path=str(profile_path),
+    )
+    store.save_plan("sess1", [QuestionPlanItem(id="q1", category="architecture", target_module=None)])
+    store.record_question_asked("sess1", "q1", "Interrupted question?", [])  # on screen when the process died
+    store.update_status("sess1", "IN_PROGRESS")
+    monkeypatch.setattr(orch, "_replenish_plan", lambda *a, **kw: False)
+
+    with caplog.at_level("INFO", logger="viva.orchestrator"):
+        orch.resume("sess1")
+
+    resumed = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("Resuming session"))
+    assert "1 unanswered question(s) requeued" in resumed

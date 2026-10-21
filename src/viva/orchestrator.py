@@ -373,6 +373,20 @@ class Orchestrator:
         self.ui.stage_completed("Reload", detail)
 
         elapsed_seconds = self._elapsed_answer_seconds(session_id)
+        # Phase 31 §36.3: a resumed session was invisible in its own log. This
+        # is the first line after the interruption, so the file shows where
+        # the two runs join and what state the second one started from.
+        logger.info(
+            "Resuming session %s from status %s: %d question(s) answered, %d pending, "
+            "%.0f of %d answer-seconds used%s",
+            session_id,
+            record.status,
+            self._answered_count(session_id),
+            len(self.store.get_pending_plan_items(session_id)),
+            elapsed_seconds,
+            record.duration_seconds,
+            f", {requeued} unanswered question(s) requeued" if requeued else "",
+        )
         self._run_live_session(
             session_id, profile, record.collection_name,
             duration_seconds=record.duration_seconds,
@@ -820,6 +834,9 @@ class Orchestrator:
             for r in self.store.get_qa_records(session_id)
             if r.status in (ASKED, ANSWERED) and (r.target_file or r.target_module)
         }
+
+    def _answered_count(self, session_id: str) -> int:
+        return sum(1 for r in self.store.get_qa_records(session_id) if r.status == ANSWERED)
 
     def _asked_count(self, session_id: str) -> int:
         """Questions that were really put to the candidate (asked or
