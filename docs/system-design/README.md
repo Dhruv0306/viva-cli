@@ -305,5 +305,11 @@ history of what was tried and rejected along the way.
   records every duplicate decision and paraphrase-judge verdict. No new
   `Config` field.
 
+- **[36-phase-31-resume-log-and-early-skip-design.md](36-phase-31-resume-log-and-early-skip-design.md)**
+  -- the Phase 31 design: skip a duplicate question the round it is rejected
+  once 3 are asked, an INFO line when a session is resumed, and a written-up
+  candidate (judge prompt contrast) that is deliberately not built. No new
+  `Config` field.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).

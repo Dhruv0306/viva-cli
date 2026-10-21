@@ -966,6 +966,19 @@ Each phase is independently testable and produces a working, demoable slice.
   the judge's verdicts.
 - **Status:** implemented and unit-tested; a real run is the remaining validation.
 
+## Phase 31 -- Early Skip and Resume Log
+- Design doc: `docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`.
+- From the Phase 30 Docker run: 39 candidates were rejected for 20 questions
+  asked, 13 of them identical to an asked question, because a duplicate that
+  lost to a novel candidate stayed pending and was regenerated every round.
+  (1) Once 3 questions are asked, skip a duplicate in the round it is
+  rejected; (2) log one INFO line when a session is resumed. Written up and
+  not built: more contrast examples in the judge prompt, after one apparent
+  false positive in seven judge calls.
+- No new `Config` field.
+- **Exit criteria:** tests that fail before and pass after; full suite, `ruff`
+  and `mypy` clean; then a real run.
+
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
   A 13-line, one-function file still gets 10 planned questions, including
