@@ -20,6 +20,7 @@ import logging
 from tree_sitter import Node, Query, QueryCursor
 from tree_sitter_language_pack import get_language, get_parser
 
+from viva.analyzer.grammars import DOWNLOAD_ERRORS
 from viva.analyzer.languages import load_query_source, resolve_language
 from viva.analyzer.models import CodeUnit, FileAnalysis
 
@@ -38,14 +39,31 @@ def analyze_file(
     module: str,
     line_window_size: int,
     line_window_overlap: int,
+    unavailable_languages: frozenset[str] = frozenset(),
 ) -> FileAnalysis:
     resolved = resolve_language(path)
     if resolved is None:
         return _line_window_fallback(path, module, content, None, line_window_size, line_window_overlap)
 
     language_key, query_stem = resolved
+    if language_key in unavailable_languages:
+        # Phase 32: the run already knows this grammar cannot be had; do not
+        # try again for every file.
+        return _line_window_fallback(
+            path, module, content, language_key, line_window_size, line_window_overlap,
+            grammar_unavailable=True,
+        )
     try:
         units = _extract_ast_units(content, language_key, query_stem)
+    except DOWNLOAD_ERRORS:
+        # Phase 32: the grammar could not be downloaded. Not a parse failure
+        # (the file is fine), so no `parse_error` and no traceback; the
+        # caller (`analyze_repo`) remembers the language for the rest of the
+        # run and logs it once.
+        return _line_window_fallback(
+            path, module, content, language_key, line_window_size, line_window_overlap,
+            grammar_unavailable=True,
+        )
     except Exception as exc:
         # Any parse/query failure (malformed source, grammar edge case,
         # encoding surprise, a missing platform binary for this
@@ -171,12 +189,13 @@ def _line_window_fallback(
     window_size: int,
     overlap: int,
     parse_error: str | None = None,
+    grammar_unavailable: bool = False,
 ) -> FileAnalysis:
     lines = content.splitlines()
     if not lines:
         return FileAnalysis(
             path=path, module=module, language=language_key, parse_method="line_window",
-            raw_windows=[], parse_error=parse_error,
+            raw_windows=[], parse_error=parse_error, grammar_unavailable=grammar_unavailable,
         )
 
     step = max(window_size - overlap, 1)
@@ -196,4 +215,5 @@ def _line_window_fallback(
         parse_method="line_window",
         raw_windows=windows,
         parse_error=parse_error,
+        grammar_unavailable=grammar_unavailable,
     )

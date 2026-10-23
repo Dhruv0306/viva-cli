@@ -48,5 +48,12 @@ def resolve_language(path: str) -> tuple[str, str] | None:
     return _LANGUAGE_MAP.get(suffix)
 
 
+def supported_language_keys() -> list[str]:
+    """Every tree-sitter-language-pack key in the allowlist, sorted. The
+    Dockerfile bakes exactly these grammars into the image (Phase 32), so
+    the image cannot drift from the allowlist."""
+    return sorted({key for key, _ in _LANGUAGE_MAP.values()})
+
+
 def load_query_source(query_stem: str) -> str:
     return (QUERIES_DIR / f"{query_stem}.scm").read_text(encoding="utf-8")

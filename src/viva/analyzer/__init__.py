@@ -29,6 +29,8 @@ from collections.abc import Callable
 
 from viva.analyzer.entry_points import detect_entry_points
 from viva.analyzer.extract import analyze_file
+from viva.analyzer.grammars import ensure_grammars
+from viva.analyzer.languages import resolve_language
 from viva.analyzer.models import AnalysisResult, AnalysisStats
 from viva.analyzer.reduce import build_architecture_summary, reduce_module
 from viva.analyzer.summarize import summarize_files
@@ -77,6 +79,18 @@ def analyze_repo(
     root = ingest_result.local_path
     report = _safe_progress(on_progress)
 
+    # Phase 32 (docs/system-design/37-phase-32-grammar-download-failure-
+    # design.md): get every grammar this run needs once, up front, instead of
+    # each file trying its own download. `unavailable` lives for this run
+    # only; a long-lived `viva serve` must not carry one failure into the
+    # next session.
+    needed = {
+        resolved[0]
+        for sampled in ingest_result.sampled_files
+        if (resolved := resolve_language(sampled.path)) is not None
+    }
+    unavailable = set(ensure_grammars(needed))
+
     file_analyses = []
     stats = AnalysisStats()
     for sampled in ingest_result.sampled_files:
@@ -87,7 +101,17 @@ def analyze_repo(
             module=sampled.module,
             line_window_size=config.line_window_size,
             line_window_overlap=config.line_window_overlap,
+            unavailable_languages=frozenset(unavailable),
         )
+        if analysis.grammar_unavailable and analysis.language and analysis.language not in unavailable:
+            # A grammar that was there at the start of the run and is not
+            # now: skip the language from here on, and say so once.
+            unavailable.add(analysis.language)
+            logger.warning(
+                "Tree-sitter grammar for %s became unavailable during analysis; "
+                "its remaining files will use line-window extraction",
+                analysis.language,
+            )
         file_analyses.append(analysis)
         stats.record(analysis)
 

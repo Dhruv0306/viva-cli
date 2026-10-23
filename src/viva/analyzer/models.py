@@ -58,6 +58,11 @@ class FileAnalysis:
     # parse failure from an expected fallback, and lets callers log the
     # actual cause instead of a silent fallback (see extract.py).
     parse_error: str | None = None
+    # Set when the file fell back to line-window because its language's
+    # grammar could not be downloaded (Phase 32). Deliberately separate from
+    # `parse_error`: nothing is wrong with the file, so it must not count
+    # as a parse failure of that language's source.
+    grammar_unavailable: bool = False
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,10 @@ class AnalysisStats:
     ast_parsed: int = 0
     line_window_fallback: int = 0
     parse_failures_by_language: dict[str, int] = field(default_factory=dict)
+    # Phase 32: files that used line-window because the grammar for their
+    # language could not be downloaded. Defaults to empty so a profile saved
+    # before this field existed still loads.
+    grammar_unavailable_by_language: dict[str, int] = field(default_factory=dict)
 
     def record(self, analysis: FileAnalysis) -> None:
         self.files_analyzed += 1
@@ -99,6 +108,10 @@ class AnalysisStats:
             self.ast_parsed += 1
         else:
             self.line_window_fallback += 1
+        if analysis.grammar_unavailable and analysis.language:
+            self.grammar_unavailable_by_language[analysis.language] = (
+                self.grammar_unavailable_by_language.get(analysis.language, 0) + 1
+            )
         if analysis.parse_error and analysis.language:
             self.parse_failures_by_language[analysis.language] = (
                 self.parse_failures_by_language.get(analysis.language, 0) + 1
@@ -108,6 +121,19 @@ class AnalysisStats:
         if self.line_window_fallback == 0:
             return None
         return f"{self.line_window_fallback} file(s) fell back to line-window chunking"
+
+    def grammar_note(self) -> str | None:
+        """Phase 32: said when files fell back because a grammar could not be
+        downloaded, which is an environment fault rather than a property of
+        the repository."""
+        count = sum(self.grammar_unavailable_by_language.values())
+        if count == 0:
+            return None
+        languages = ", ".join(sorted(self.grammar_unavailable_by_language))
+        return (
+            f"{count} file(s) used line-window extraction because the tree-sitter "
+            f"grammar for {languages} could not be downloaded"
+        )
 
 
 @dataclass(frozen=True)
