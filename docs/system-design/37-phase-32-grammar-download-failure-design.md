@@ -155,3 +155,37 @@ Dockerfile bakes the grammars for the runtime user.
 Real runs (not unit-testable): see the verification list in the Phase 32
 hand-over: Docker with a wiped volume and the network blocked, a native run
 with the network blocked, and the CI `docker` job.
+
+## 37.6 What this cannot verify
+
+- **That the baked grammars survive the named volume.** Needs Docker: see the
+  volume point in §37.3.4. The CI `docker` job proves the grammars are in the
+  image (user `viva`, no network); it does not start a container with a volume.
+- **The 20 second hang.** Only the retry-per-file and traceback-per-file
+  behavior was reproduced. A real run with the network blocked or a truncated
+  response is the check.
+- **Native Windows.** The preflight is the same code path, but only a real
+  `viva analyze` on Windows with the network blocked shows the console note.
+
+## 37.7 Implementation notes
+
+Full suite 1029 passed, 1 skipped in the authoring sandbox, also with
+`VIVA_ACCESS_TOKEN` set; `ruff` and `mypy` clean. With every timestamp forced
+equal, the same four retention tests fail on `main` before this phase and after
+it (they need real time gaps), so that run shows no difference.
+
+Failing first: the new analyzer and report tests failed at import (the module
+and function did not exist yet); the four tests in the CLI, web, orchestrator
+and `viva analyze` suites failed on their assertions; the four image-check
+tests failed. The two "no note when nothing fell back" tests pass on both
+sides, by design.
+
+- **Four commits, bisect-safe.** Design, analyzer fail-fast, report and
+  console, then Docker. Each leaves the suite passing.
+- **The exact Dockerfile `python -c` line was run in the sandbox** against a
+  clean `HOME` (exit 0, 22 MB), then the image check's grammar function was run
+  offline against that cache (no problems) and against an empty cache (a
+  problem per language, naming the cache directory and the cause).
+- **`ReportBuilder` stays free of I/O.** `load_analysis_notes()` is the one
+  function that reads a file.
+

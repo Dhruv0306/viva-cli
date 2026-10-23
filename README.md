@@ -315,7 +315,7 @@ viva questiongen https://github.com/<owner>/<repo> [--branch main]
 
 Early build stage — see [`docs/plan.md`](docs/plan.md) for the phased build plan, starting from a Phase 0 walking skeleton through to polish. Not yet ready for general use.
 
-Phases 0-31 are implemented, currently at **v0.6.0** (Phases 30 and 31 are unreleased) (see [`CHANGELOG.md`](CHANGELOG.md)):
+Phases 0-32 are implemented, currently at **v0.6.0** (Phases 30 to 32 are unreleased) (see [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **Phase 0 — walking skeleton.** `viva demo` (still runnable, see below) proved out the two riskiest assumptions before anything else got built: local-model structured-output reliability, and a timer that excludes LLM latency.
 - **Phase 3 — analyze.** Tree-sitter AST extraction and map-reduce Project Profile generation, with a hierarchical-reduce fallback for repos with many modules. [`08-phase-3-analyzer-design.md`](docs/system-design/08-phase-3-analyzer-design.md)
@@ -346,6 +346,7 @@ Phases 0-31 are implemented, currently at **v0.6.0** (Phases 30 and 31 are unrel
 - **Phase 29: skipped-question text and non-answers in the report.** A question skipped as a duplicate keeps its generated text in the database so it can be audited, and a non-answer now makes its category a topic to revisit and appears as `Not attempted: N` in the report header. [`34-...`](docs/system-design/34-phase-29-skipped-text-and-non-answer-report-design.md)
 - **Phase 30: session logs and duplicate logging.** Every session writes its own `logs/log_<date>_session_<id>.log` (mounted at `./logs` in Docker) holding all of its log records, and a file-only `viva.duplicates` logger records each rejected duplicate with its reason, each paraphrase-judge call and verdict, and each duplicate asked anyway. [`35-...`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md)
 - **Phase 31: early skip and resume log.** Once 3 questions are asked, a duplicate is skipped in the round it is rejected instead of being regenerated every round, and a resumed session logs where it picks up. [`36-...`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md)
+- **Phase 32: grammar download failure.** Tree-sitter grammars are fetched once per analysis run instead of once per file, a download failure is no longer counted as a parse failure and is shown in the console and the report, and the Docker image ships the grammars. [`37-...`](docs/system-design/37-phase-32-grammar-download-failure-design.md)
 
 This throwaway `viva demo` harness (from the original walking skeleton,
 docs/plan.md Phase 0) still exercises the two riskiest assumptions

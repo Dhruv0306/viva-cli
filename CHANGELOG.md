@@ -9,13 +9,32 @@ for general use."
 
 ## [Unreleased]
 
-Phases 30 and 31. See
-[`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md)
+Phases 30 to 32. See
+[`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md),
+[`docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md)
 and
-[`docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md).
+[`docs/system-design/37-phase-32-grammar-download-failure-design.md`](docs/system-design/37-phase-32-grammar-download-failure-design.md).
+
+### Fixed
+
+- A tree-sitter grammar that could not be downloaded was retried for every
+  file in that language (a real Docker run lost about 6 minutes to 14 failed
+  downloads of the Java grammar, with a traceback each). Grammars are now
+  fetched once per analysis run; languages that could not be obtained fall back
+  to line-window extraction at once, with one warning and no traceback. The
+  failure is remembered for that run only.
+- A grammar download failure is no longer counted as a parse failure of that
+  language's source in the analysis stats.
 
 ### Added
 
+- The report, `viva analyze` and the Analysis stage line now say when files
+  were read as plain text because a grammar could not be downloaded. The report
+  has a new `analysis_notes` field (an `Analysis:` line in Markdown, a row in
+  HTML, a new key in JSON; nothing is removed). A profile that is missing or
+  older than the field gives no note and never an error.
+- The Docker image ships every tree-sitter grammar viva uses, in the `viva`
+  user's cache, and CI checks that they load with the network off.
 - One log file per session: `logs/log_<YYYY_MM_DD>_session_<id>.log`, holding
   every log record emitted while that session ran, from any logger. The
   per-day `log_<date>.log` now holds only records outside a session, so
