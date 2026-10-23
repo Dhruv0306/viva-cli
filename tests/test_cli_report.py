@@ -19,12 +19,12 @@ from viva.storage import SessionStore
 runner = CliRunner()
 
 
-def _seed_completed_session(db_path: str) -> None:
+def _seed_completed_session(db_path: str, profile_path: str = "/tmp/p.json") -> None:
     store = SessionStore(db_path)
     store.create_session("sess1", "https://github.com/o/r", "main", "demo", 1800)
     store.set_pipeline_artifacts(
         "sess1", repo_slug="o/r", commit_sha="abc123def456",
-        collection_name="o--r-abc123def456", profile_path="/tmp/p.json",
+        collection_name="o--r-abc123def456", profile_path=profile_path,
     )
     from viva.questiongen.models import QuestionPlanItem
 
@@ -176,3 +176,37 @@ def test_report_stdout_is_not_corrupted_by_bracketed_content(monkeypatch, tmp_pa
     assert result.exit_code == 0
     assert "[mediator]" in result.stdout
     assert "[architecture](src/viva/orchestrator.py)" in result.stdout
+
+
+def test_report_shows_the_grammar_fallback_note(monkeypatch, tmp_path):
+    # Phase 32: files that used line-window because a grammar could not be
+    # downloaded are said in the report, in both formats.
+    monkeypatch.setenv("LLM_MODEL", "gemma4:e4b")
+    db_path = str(tmp_path / "viva.db")
+    monkeypatch.setenv("SESSION_DB_PATH", db_path)
+    profile = tmp_path / "profile.json"
+    profile.write_text(
+        json.dumps({"analysis_stats": {"files_analyzed": 3, "line_window_fallback": 3,
+                                       "grammar_unavailable_by_language": {"java": 3}}}),
+        encoding="utf-8",
+    )
+    _seed_completed_session(db_path, profile_path=str(profile))
+
+    markdown = runner.invoke(app, ["report", "sess1"])
+    as_json = runner.invoke(app, ["report", "sess1", "--format", "json"])
+
+    assert markdown.exit_code == 0
+    assert "**Analysis:** 3 file(s) used line-window extraction" in markdown.stdout
+    assert json.loads(as_json.stdout)["analysis_notes"][0].startswith("3 file(s) used line-window")
+
+
+def test_report_works_when_the_profile_file_is_gone(monkeypatch, tmp_path):
+    monkeypatch.setenv("LLM_MODEL", "gemma4:e4b")
+    db_path = str(tmp_path / "viva.db")
+    monkeypatch.setenv("SESSION_DB_PATH", db_path)
+    _seed_completed_session(db_path, profile_path=str(tmp_path / "removed.json"))
+
+    result = runner.invoke(app, ["report", "sess1"])
+
+    assert result.exit_code == 0
+    assert "**Analysis:**" not in result.stdout

@@ -20,7 +20,9 @@ import html
 import json
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, UTC
+from pathlib import Path
 
+from viva.analyzer.models import AnalysisStats
 from viva.citations import normalize_citation
 from viva.schemas import MAX_POINT_LENGTH, EvaluationRecord
 from viva.storage.session_store import (
@@ -101,7 +103,32 @@ class Report:
     topics_to_revisit: list[str]
     needs_review_count: int
     coverage_notes: list[str] = field(default_factory=list)
+    # Phase 32 (docs/system-design/37-phase-32-grammar-download-failure-
+    # design.md §37.3.3): things about how the repository was analyzed that
+    # a reader needs to weigh the questions, e.g. files read as plain text
+    # because a tree-sitter grammar could not be downloaded.
+    analysis_notes: list[str] = field(default_factory=list)
     questions: list[QuestionSummary] = field(default_factory=list)
+
+
+def load_analysis_notes(session: SessionRecord) -> list[str]:
+    """Notes about the analysis of `session`'s repository, read from its saved
+    Project Profile (Phase 32, §37.3.3).
+
+    Kept out of `ReportBuilder`, which stays free of I/O; the CLI and the web
+    route call this and pass the result in. A report is a read of persisted
+    state, so a profile that is missing (retention cleanup removes the JSON
+    files), unreadable, or from an older version gives no notes and never an
+    error.
+    """
+    if not session.profile_path:
+        return []
+    try:
+        data = json.loads(Path(session.profile_path).read_text(encoding="utf-8"))
+        note = AnalysisStats(**data["analysis_stats"]).grammar_note()
+    except Exception:  # noqa: BLE001 - the note is optional; the report is not
+        return []
+    return [note] if note else []
 
 
 def _parse_eval(eval_json: str | None) -> EvaluationRecord | None:
@@ -194,6 +221,7 @@ class ReportBuilder:
         session: SessionRecord,
         qa_records: list[QARecordRow],
         max_items_per_section: int = 10,
+        analysis_notes: list[str] | None = None,
     ) -> Report:
         answered = [r for r in qa_records if r.status == ANSWERED]
 
@@ -317,6 +345,7 @@ class ReportBuilder:
             topics_to_revisit=topics_to_revisit,
             needs_review_count=needs_review_count,
             coverage_notes=coverage_notes,
+            analysis_notes=list(analysis_notes or []),
             questions=questions,
         )
 
@@ -365,6 +394,8 @@ def render_markdown(report: Report) -> str:
     not_attempted = report.classification_counts.get("not_attempted", 0)
     if not_attempted:
         lines.append(f"- **Not attempted:** {not_attempted}")
+    for analysis_note in report.analysis_notes:
+        lines.append(f"- **Analysis:** {analysis_note}")
     for note in report.coverage_notes:
         lines.append(f"  - {note}")
     lines.append("")
@@ -452,6 +483,8 @@ def render_html(report: Report) -> str:
     not_attempted = report.classification_counts.get("not_attempted", 0)
     if not_attempted:
         parts.append(f"<dt>Not attempted</dt><dd>{not_attempted}</dd>")
+    for analysis_note in report.analysis_notes:
+        parts.append(f"<dt>Analysis</dt><dd>{_esc(analysis_note)}</dd>")
     parts.append("</dl>")
 
     if report.coverage_notes:

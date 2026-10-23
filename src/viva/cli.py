@@ -45,7 +45,7 @@ from viva.orchestrator import (
 from viva.phase0_demo import run_demo
 from viva.profile import ProjectProfile
 from viva.questiongen import generate_all
-from viva.report import ReportBuilder, render_json, render_markdown
+from viva.report import ReportBuilder, load_analysis_notes, render_json, render_markdown
 from viva.session_logging import current_session_id, install_session_logging
 from viva.session_ui import RichSessionUI
 from viva.storage import SessionStore
@@ -299,6 +299,9 @@ def analyze(
         f"[bold]Parse method:[/bold] {stats.ast_parsed} AST / {stats.line_window_fallback} line-window "
         f"(of {stats.files_analyzed} analyzed)"
     )
+    grammar_note = stats.grammar_note()
+    if grammar_note:
+        console.print(f"[bold]Note:[/bold] {grammar_note}")
 
     output_path = Path(output)
     output_path.write_text(json.dumps(_profile_to_dict(profile), indent=2, default=str))
@@ -678,7 +681,8 @@ def report(
         store.close()
 
     built_report = ReportBuilder().build(
-        session, qa_records, max_items_per_section=config.report_max_items_per_section
+        session, qa_records, max_items_per_section=config.report_max_items_per_section,
+        analysis_notes=load_analysis_notes(session),
     )
     text = render_json(built_report) if format == "json" else render_markdown(built_report)
 

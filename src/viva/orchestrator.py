@@ -254,7 +254,13 @@ class Orchestrator:
         analysis_result = analyze_repo(
             ingest_result, self.config, self.llm_client, on_progress=self._report_analysis_progress
         )
-        self.ui.stage_completed("Analysis", f"{len(analysis_result.modules)} module(s) summarized")
+        analysis_detail = f"{len(analysis_result.modules)} module(s) summarized"
+        grammar_note = analysis_result.analysis_stats.grammar_note()
+        if grammar_note:
+            # Phase 32: a download failure changed how files were read; say so
+            # on the stage line the CLI and the web UI both show.
+            analysis_detail += f"; {grammar_note}"
+        self.ui.stage_completed("Analysis", analysis_detail)
 
         profile = ProjectProfile.build(ingest_result, analysis_result)
 

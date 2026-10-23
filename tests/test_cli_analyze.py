@@ -88,3 +88,27 @@ def test_analyze_command_reports_analysis_failure(mocker, monkeypatch):
 
     assert result.exit_code == 1
     assert "Analysis failed" in result.stdout
+
+
+def test_analyze_command_prints_the_grammar_fallback_note(mocker, monkeypatch, tmp_path):
+    # Phase 32: a download failure is said on the console, not left to the log.
+    monkeypatch.setenv("LLM_MODEL", "gemma4:e4b")
+    mocker.patch("viva.cli.ingest_repo", return_value=_fake_ingest_result())
+    result_with_note = _fake_analysis_result()
+    result_with_note.analysis_stats.grammar_unavailable_by_language["java"] = 4
+    mocker.patch("viva.cli.analyze_repo", return_value=result_with_note)
+
+    result = runner.invoke(app, ["analyze", "https://github.com/owner/repo", "--output", str(tmp_path / "p.json")])
+
+    assert result.exit_code == 0
+    assert "4 file(s) used line-window extraction" in result.stdout.replace("\n", " ")
+
+
+def test_analyze_command_prints_no_grammar_note_normally(mocker, monkeypatch, tmp_path):
+    monkeypatch.setenv("LLM_MODEL", "gemma4:e4b")
+    mocker.patch("viva.cli.ingest_repo", return_value=_fake_ingest_result())
+    mocker.patch("viva.cli.analyze_repo", return_value=_fake_analysis_result())
+
+    result = runner.invoke(app, ["analyze", "https://github.com/owner/repo", "--output", str(tmp_path / "p.json")])
+
+    assert "grammar" not in result.stdout

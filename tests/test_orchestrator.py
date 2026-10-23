@@ -2390,3 +2390,34 @@ def test_resume_log_mentions_a_requeued_unanswered_question(tmp_path, monkeypatc
 
     resumed = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("Resuming session"))
     assert "1 unanswered question(s) requeued" in resumed
+
+
+def test_analysis_stage_detail_mentions_a_grammar_fallback(tmp_path, monkeypatch):
+    # Phase 32: the Analysis stage line, which both the CLI and the web UI
+    # show, says when a grammar download failure changed how files were read.
+    config = _config(tmp_path)
+    _patch_pipeline(monkeypatch)
+    result = _fake_analysis_result()
+    result.analysis_stats.grammar_unavailable_by_language["java"] = 14
+    monkeypatch.setattr(orchestrator_module, "analyze_repo", lambda *a, **kw: result)
+    ui = FakeSessionUI(answers=["answer one", "answer two"])
+    orch, store = _make_orchestrator(tmp_path, config, ui)
+
+    orch.start("https://github.com/owner/repo")
+
+    detail = [e for e in ui.events if e[0] == "stage_completed" and e[1] == "Analysis"][0][2]
+    assert detail.startswith("1 module(s) summarized")
+    assert "14 file(s) used line-window extraction" in detail
+    assert "java" in detail
+
+
+def test_analysis_stage_detail_is_unchanged_without_a_grammar_fallback(tmp_path, monkeypatch):
+    config = _config(tmp_path)
+    _patch_pipeline(monkeypatch)
+    ui = FakeSessionUI(answers=["answer one", "answer two"])
+    orch, store = _make_orchestrator(tmp_path, config, ui)
+
+    orch.start("https://github.com/owner/repo")
+
+    detail = [e for e in ui.events if e[0] == "stage_completed" and e[1] == "Analysis"][0][2]
+    assert detail == "1 module(s) summarized"

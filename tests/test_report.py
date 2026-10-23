@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from viva.report import ReportBuilder, render_html, render_json, render_markdown
+from viva.report import ReportBuilder, load_analysis_notes, render_html, render_json, render_markdown
 from viva.schemas import EvaluationRecord, MissedPoint
 from viva.storage.session_store import QARecordRow, SessionRecord
 
@@ -782,3 +782,96 @@ def test_a_hostile_session_id_is_sanitized_too():
     name = report_filename("o/r", 'abc"\n123', "md")
 
     assert '"' not in name and "\n" not in name
+
+
+# -- Phase 32: analysis notes (grammar download fallback) -------------------
+
+_GRAMMAR_NOTE = (
+    "14 file(s) used line-window extraction because the tree-sitter grammar "
+    "for java could not be downloaded"
+)
+
+
+def _build(**kwargs):
+    return ReportBuilder().build(_session(), [], **kwargs)
+
+
+def test_analysis_notes_default_to_empty():
+    report = _build()
+    assert report.analysis_notes == []
+    assert json.loads(render_json(report))["analysis_notes"] == []
+
+
+def test_builder_carries_analysis_notes_into_json():
+    report = _build(analysis_notes=[_GRAMMAR_NOTE])
+    assert json.loads(render_json(report))["analysis_notes"] == [_GRAMMAR_NOTE]
+
+
+def test_markdown_shows_analysis_note_under_the_header():
+    text = render_markdown(_build(analysis_notes=[_GRAMMAR_NOTE]))
+    assert f"- **Analysis:** {_GRAMMAR_NOTE}" in text
+    # In the header block, before the first section.
+    assert text.index("**Analysis:**") < text.index("## Strengths")
+
+
+def test_markdown_has_no_analysis_line_without_notes():
+    assert "**Analysis:**" not in render_markdown(_build())
+
+
+def test_html_shows_and_escapes_analysis_note():
+    html_text = render_html(_build(analysis_notes=["a <b>bold</b> claim"]))
+    assert "<dt>Analysis</dt><dd>a &lt;b&gt;bold&lt;/b&gt; claim</dd>" in html_text
+
+
+def test_html_has_no_analysis_row_without_notes():
+    assert "<dt>Analysis</dt>" not in render_html(_build())
+
+
+def _write_profile(tmp_path, stats: dict) -> str:
+    path = tmp_path / "profile.json"
+    path.write_text(json.dumps({"repo_slug": "o/r", "analysis_stats": stats}), encoding="utf-8")
+    return str(path)
+
+
+def test_loader_reads_the_grammar_note_from_the_saved_profile(tmp_path):
+    path = _write_profile(
+        tmp_path,
+        {"files_analyzed": 20, "ast_parsed": 6, "line_window_fallback": 14,
+         "parse_failures_by_language": {}, "grammar_unavailable_by_language": {"java": 14}},
+    )
+    assert load_analysis_notes(_session(profile_path=path)) == [_GRAMMAR_NOTE]
+
+
+def test_loader_gives_no_note_when_nothing_fell_back_for_a_grammar(tmp_path):
+    path = _write_profile(
+        tmp_path,
+        {"files_analyzed": 20, "ast_parsed": 20, "line_window_fallback": 0,
+         "parse_failures_by_language": {}, "grammar_unavailable_by_language": {}},
+    )
+    assert load_analysis_notes(_session(profile_path=path)) == []
+
+
+def test_loader_accepts_a_profile_saved_before_the_field_existed(tmp_path):
+    path = _write_profile(
+        tmp_path,
+        {"files_analyzed": 5, "ast_parsed": 5, "line_window_fallback": 0, "parse_failures_by_language": {}},
+    )
+    assert load_analysis_notes(_session(profile_path=path)) == []
+
+
+@pytest.mark.parametrize("make_path", ["none", "missing", "corrupt", "no_stats", "wrong_shape"])
+def test_loader_never_fails_when_the_profile_is_unusable(tmp_path, make_path):
+    # The report is a read of persisted state: a profile removed by retention
+    # cleanup or damaged on disk must cost the note, never the report.
+    if make_path == "none":
+        profile_path = None
+    elif make_path == "missing":
+        profile_path = str(tmp_path / "gone.json")
+    else:
+        file = tmp_path / "p.json"
+        file.write_text(
+            {"corrupt": "{not json", "no_stats": "{}", "wrong_shape": '{"analysis_stats": [1, 2]}'}[make_path],
+            encoding="utf-8",
+        )
+        profile_path = str(file)
+    assert load_analysis_notes(_session(profile_path=profile_path)) == []

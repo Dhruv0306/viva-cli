@@ -471,12 +471,12 @@ def test_list_sessions_resumable_field_matches_orchestrator_validation(mocker, t
 
 # -- GET /api/sessions/{id}/report (real SessionStore/ReportBuilder) --------
 
-def _seed_completed_session(db_path: str) -> None:
+def _seed_completed_session(db_path: str, profile_path: str = "/tmp/p.json") -> None:
     store = SessionStore(db_path)
     store.create_session("sess1", "https://github.com/o/r", "main", "demo", 1800)
     store.set_pipeline_artifacts(
         "sess1", repo_slug="o/r", commit_sha="abc123def456",
-        collection_name="o--r-abc123def456", profile_path="/tmp/p.json",
+        collection_name="o--r-abc123def456", profile_path=profile_path,
     )
     store.save_plan("sess1", [QuestionPlanItem(id="q1", category="architecture", target_module=None)])
     store.record_question_asked("sess1", "q1", "How does the Orchestrator work?", [])
@@ -919,3 +919,27 @@ def test_unauthorized_response_also_carries_the_security_headers(mocker, tmp_pat
     assert response.status_code == 401
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_report_includes_the_grammar_fallback_note(mocker, tmp_path):
+    # Phase 32: same note as the CLI report, in every web format.
+    config = _config(tmp_path)
+    profile = tmp_path / "profile.json"
+    profile.write_text(
+        '{"analysis_stats": {"files_analyzed": 2, "line_window_fallback": 2, '
+        '"grammar_unavailable_by_language": {"go": 2}}}',
+        encoding="utf-8",
+    )
+    _seed_completed_session(config.session_db_path, profile_path=str(profile))
+    mocker.patch("viva.web.app.SessionRegistry", return_value=_FakeRegistry(config))
+    client = TestClient(create_app(config))
+
+    as_json = client.get("/api/sessions/sess1/report?format=json").json()
+    as_html = client.get("/api/sessions/sess1/report?format=html").text
+    as_md = client.get("/api/sessions/sess1/report").text
+
+    assert as_json["analysis_notes"] == [
+        "2 file(s) used line-window extraction because the tree-sitter grammar for go could not be downloaded"
+    ]
+    assert "<dt>Analysis</dt>" in as_html
+    assert "**Analysis:**" in as_md

@@ -42,6 +42,7 @@ from viva.orchestrator import (
 )
 from viva.report import (
     ReportBuilder,
+    load_analysis_notes,
     render_html,
     render_json,
     render_markdown,
@@ -312,6 +313,7 @@ def create_app(config: Config, host: str = "127.0.0.1", token: str | None = None
 
         built_report = ReportBuilder().build(
             session, qa_records, max_items_per_section=config.report_max_items_per_section,
+            analysis_notes=load_analysis_notes(session),
         )
         if format == "json":
             text, media_type, ext = render_json(built_report), "application/json", "json"
