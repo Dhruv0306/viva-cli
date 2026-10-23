@@ -26,6 +26,21 @@ COPY pyproject.toml requirements.txt README.md ./
 COPY src/ ./src/
 RUN pip install --no-cache-dir .
 
+# Phase 32 (docs/system-design/37-phase-32-grammar-download-failure-
+# design.md). Bake every tree-sitter grammar viva uses into the image, in the
+# cache of the user the server runs as. Without this, the first file in each
+# language downloads its grammar from GitHub at run time, and a wiped volume
+# or a flaky network turns that into minutes of failed downloads (a real run
+# lost about 6 minutes to 14 failed attempts at one Java grammar). The list
+# comes from the language allowlist, so the image cannot drift from it; the
+# assert fails the build, loudly, if a download did not land. HOME is set for
+# this step because the build runs as root, whose cache is not `viva`'s. The
+# `bundles` directory holds the downloaded archives and is not needed to load
+# a grammar (checked offline), so it is removed.
+RUN HOME=/home/viva python -c "import tree_sitter_language_pack as t; from viva.analyzer.languages import supported_language_keys; keys = supported_language_keys(); t.download(keys); missing = sorted(set(keys) - set(t.downloaded_languages())); assert not missing, 'grammars not downloaded: ' + ', '.join(missing)" \
+    && rm -rf /home/viva/.cache/tree-sitter-language-pack/*/bundles \
+    && chown -R viva:viva /home/viva/.cache
+
 # Not --voice: native audio deps (PortAudio via sounddevice) assume a
 # host audio device a headless container doesn't have -- same
 # optional-by-design reasoning as Phase 11 itself, doubly true here.

@@ -181,10 +181,14 @@ jobs:
         # image, against the checkout's own list of tree-sitter query
         # files. Same bug class as release.yml's wheel check (§27.8), but
         # for what the Dockerfile's `pip install .` actually produced.
+        # Phase 32: run as the `viva` user with no network, so the check
+        # that every supported grammar loads can only pass on grammars
+        # that were baked into the image (HOME is set because docker run
+        # --entrypoint skips entrypoint.sh's `su`).
         shell: bash
         run: |
           IMAGE=$(docker compose config --images)
-          docker run --rm -i \
+          docker run --rm -i --network none --user viva -e HOME=/home/viva \
             -v "$PWD/src/viva/analyzer/queries:/check/queries:ro" \
             --entrypoint python "$IMAGE" - /check/queries \
             < scripts/check_image_assets.py

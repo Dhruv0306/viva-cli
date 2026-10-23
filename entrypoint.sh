@@ -8,7 +8,10 @@
 # relative to CWD (/app in this image). tree-sitter-language-pack's own
 # grammar cache (~/.cache/tree-sitter-language-pack, downloaded on first
 # use per language -- design doc §26.4) is the third path this needs to
-# cover. /app itself is owned by root from the Dockerfile's COPY/pip
+# cover. Since Phase 32 the image already holds the grammars viva uses (baked
+# in by the Dockerfile), so this cache normally needs no download; the
+# mkdir/chown stays because the named volume mounted there is what the
+# non-root user writes to. /app itself is owned by root from the Dockerfile's COPY/pip
 # install steps; /app/data is a *bind mount* from the host
 # (docker-compose.yml's `./data:/app/data`), and Docker auto-creates a
 # missing host-side bind-mount target as root-owned; the cache path is a

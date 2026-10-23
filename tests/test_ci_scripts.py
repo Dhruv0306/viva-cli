@@ -448,3 +448,43 @@ def test_render_limits_the_listing_and_says_how_many_were_hidden():
     rows = [(f"a{i}", f"b{i}", 0.5, 0.0) for i in range(30)]
 
     assert "5 lower pairs not shown" in qsim.render(rows, threshold=0.9, limit=25)
+
+
+# -- Phase 32: baked tree-sitter grammars ------------------------------------
+
+
+def _loader(failing: set[str]):
+    def get_parser(language: str) -> object:
+        if language in failing:
+            raise RuntimeError("Download error: offline")
+        return object()
+
+    return get_parser
+
+
+def test_grammar_check_passes_when_every_language_loads() -> None:
+    assert image_check.find_grammar_problems(["java", "python"], _loader(set()), "/cache") == []
+
+
+def test_grammar_check_names_each_language_that_fails() -> None:
+    problems = image_check.find_grammar_problems(["go", "java", "python"], _loader({"go", "java"}), "/cache")
+    assert len(problems) == 2
+    assert problems[0].startswith("no usable tree-sitter grammar for go in the image")
+    assert problems[1].startswith("no usable tree-sitter grammar for java in the image")
+    # Says where it looked and why, so a failed CI step explains itself.
+    assert "/cache" in problems[0]
+    assert "offline" in problems[0]
+
+
+def test_grammar_check_does_not_pass_vacuously() -> None:
+    problems = image_check.find_grammar_problems([], _loader(set()), "/cache")
+    assert any("vacuously" in p for p in problems)
+
+
+def test_dockerfile_bakes_the_grammars_for_the_runtime_user() -> None:
+    dockerfile = (Path(__file__).resolve().parent.parent / "Dockerfile").read_text(encoding="utf-8")
+    # The list comes from the allowlist (so the image cannot drift from it),
+    # the cache is the runtime user's, and it is owned by that user.
+    assert "supported_language_keys" in dockerfile
+    assert "HOME=/home/viva" in dockerfile
+    assert "chown -R viva:viva /home/viva/.cache" in dockerfile
