@@ -981,6 +981,22 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Status:** implemented and unit-tested; a real run is the remaining
   validation.
 
+## Phase 32 -- Grammar Download Failure
+- Design doc: `docs/system-design/37-phase-32-grammar-download-failure-design.md`.
+- From a Docker run after `docker compose down -v` (2026-10-22): the first
+  Java file's grammar download failed, every later file retried it (14 files,
+  about 20 seconds each, about 6 minutes), and the whole repo fell back to
+  line-window extraction with only 14 WARNING tracebacks to show for it.
+  (1) Download once per analysis run, scoped to the run, and fail fast after a
+  failure; (2) a download failure is not a parse failure; (3) show the
+  fallback in the console and in the report; (4) bake the grammars into the
+  Docker image and check that in CI.
+- No new `Config` field.
+- **Exit criteria:** tests that fail before and pass after; full suite, `ruff`
+  and `mypy` clean; the `docker` CI job green; then real runs (wiped volume,
+  network blocked).
+- **Status:** in progress.
+
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
   A 13-line, one-function file still gets 10 planned questions, including

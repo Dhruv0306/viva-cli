@@ -311,5 +311,11 @@ history of what was tried and rejected along the way.
   candidate (judge prompt contrast) that is deliberately not built. No new
   `Config` field.
 
+- **[37-phase-32-grammar-download-failure-design.md](37-phase-32-grammar-download-failure-design.md)**
+  -- the Phase 32 design: one grammar download attempt per analysis run, a
+  download failure no longer counted as a parse failure, the fallback shown in
+  the console and the report, and the grammars baked into the Docker image.
+  No new `Config` field.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).
