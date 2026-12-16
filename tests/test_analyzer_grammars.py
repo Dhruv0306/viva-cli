@@ -92,8 +92,17 @@ def _stub_clone_from_fixture(fixture_name: str):
 
 
 def _patch_pack(mocker, cached, download=None, get_parser=None):
-    mocker.patch.object(grammars_module, "downloaded_languages", return_value=list(cached))
-    dl = mocker.patch.object(grammars_module, "download", side_effect=download or (lambda names: len(names)))
+    """Fake the pack. By default `download` behaves like a working one: it
+    puts what it was asked for into the cache that `downloaded_languages`
+    reports. Pass `download` to fail, or to return without fetching."""
+    cache = list(cached)
+    mocker.patch.object(grammars_module, "downloaded_languages", side_effect=lambda: list(cache))
+
+    def fetch(names):
+        cache.extend(names)
+        return len(names)
+
+    dl = mocker.patch.object(grammars_module, "download", side_effect=download or fetch)
     gp = mocker.patch.object(grammars_module, "get_parser", side_effect=get_parser or DownloadError("offline"))
     return dl, gp
 
@@ -359,3 +368,32 @@ def test_files_outside_the_allowlist_do_not_trigger_a_download(tmp_path, mocker)
 def _no_real_network(monkeypatch):
     """None of these tests may reach the real grammar download."""
     monkeypatch.setattr(grammars_module, "download", lambda names: len(names), raising=False)
+
+
+# -- download() that returns normally without fetching (seen on pack 1.15.8) --
+
+
+def test_a_download_that_returns_without_fetching_is_not_trusted(mocker, caplog):
+    # tree-sitter-language-pack 1.15.8: download() returned 2 with the network
+    # down and nothing in the cache. The preflight must not take that as
+    # success.
+    dl, gp = _patch_pack(mocker, cached=[], download=lambda names: len(names))
+    with caplog.at_level(logging.WARNING, logger=grammars_module.logger.name):
+        result = ensure_grammars(["java", "python"])
+
+    dl.assert_called_once_with(["java", "python"])
+    assert result == frozenset({"java", "python"})
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warnings) == 1
+    assert "java, python" in warnings[0].getMessage()
+    assert warnings[0].exc_info is None
+
+
+def test_a_package_that_does_not_list_what_it_downloaded_still_works(mocker, caplog):
+    # download() returns normally and downloaded_languages() keeps saying
+    # nothing is cached, but the grammars do load: nothing is unavailable and
+    # nothing is logged.
+    _patch_pack(mocker, cached=[], download=lambda names: len(names), get_parser=lambda name: object())
+    with caplog.at_level(logging.WARNING, logger=grammars_module.logger.name):
+        assert ensure_grammars(["java"]) == frozenset()
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
