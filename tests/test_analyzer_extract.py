@@ -3,6 +3,8 @@ line-window fallback for unsupported/failed-parse files.
 """
 from __future__ import annotations
 
+import pytest
+
 from viva.analyzer.extract import analyze_file
 
 WINDOW = 60
@@ -163,3 +165,55 @@ def test_rust_function_and_struct_extracted():
 
     names = {u.name for u in result.units}
     assert {"add", "Point"} <= names
+
+
+# -- Python docstring node shapes across tree-sitter-language-pack versions --
+# Pack 1.15.8 and 1.22.1 give the first statement of a function body as a
+# `string` node; 1.29.0 renamed it `docstring`. These use stand-in nodes, so
+# they check every shape on whichever pack version is installed.
+
+
+class _StubNode:
+    def __init__(self, type_: str, text: str = "", children: list[_StubNode] | None = None):
+        self.type = type_
+        self.text = text.encode("utf-8")
+        self.children = children or []
+
+    @property
+    def named_children(self) -> list[_StubNode]:
+        return self.children
+
+
+def _python_def_with_first_statement(first: _StubNode) -> _StubNode:
+    block = _StubNode("block", children=[first, _StubNode("return_statement", "return 1")])
+    return _StubNode("function_definition", children=[_StubNode("identifier", "f"), block])
+
+
+@pytest.mark.parametrize("node_type", ["string", "docstring"])
+def test_python_docstring_is_found_for_both_node_names(node_type):
+    from viva.analyzer.extract import _extract_docstring
+
+    first = _StubNode(node_type, '"""Adds two numbers."""')
+    assert _extract_docstring(_python_def_with_first_statement(first), "python") == "Adds two numbers."
+
+
+def test_python_docstring_wrapped_in_an_expression_statement_is_found():
+    # The shape older Python grammars use.
+    from viva.analyzer.extract import _extract_docstring
+
+    wrapped = _StubNode("expression_statement", children=[_StubNode("string", "'''Says hello.'''")])
+    assert _extract_docstring(_python_def_with_first_statement(wrapped), "python") == "Says hello."
+
+
+def test_python_first_statement_that_is_not_a_string_means_no_docstring():
+    from viva.analyzer.extract import _extract_docstring
+
+    other = _StubNode("expression_statement", children=[_StubNode("call", "print(1)")])
+    assert _extract_docstring(_python_def_with_first_statement(other), "python") is None
+
+
+def test_python_class_docstring_is_extracted_from_a_real_parse():
+    code = 'class Greeter:\n    """Says hello."""\n    def greet(self):\n        return "hi"\n'
+    result = analyze_file("src/x.py", code, module="src", line_window_size=WINDOW, line_window_overlap=OVERLAP)
+    greeter = next(u for u in result.units if u.name == "Greeter")
+    assert greeter.docstring == "Says hello."

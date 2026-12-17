@@ -140,13 +140,24 @@ def _build_code_unit(def_node: Node, kind: str, name: str, language_key: str) ->
     )
 
 
+_PYTHON_DOCSTRING_NODE_TYPES = frozenset({"string", "docstring"})
+
+
 def _extract_docstring(def_node: Node, language_key: str) -> str | None:
     if language_key == "python":
         for child in def_node.children:
             if child.type == "block":
                 for stmt in child.children:
-                    if stmt.type == "string":
-                        return _clean_python_docstring(stmt.text.decode("utf-8", errors="replace"))
+                    # The first statement of the body, as a string literal. The
+                    # grammar has named it three ways: a bare `string` (pack
+                    # 1.15.8 and 1.22.1), a `string` wrapped in an
+                    # `expression_statement` (older grammars), and `docstring`
+                    # (pack 1.29.0). Accept all three.
+                    node = stmt
+                    if node.type == "expression_statement" and node.named_children:
+                        node = node.named_children[0]
+                    if node.type in _PYTHON_DOCSTRING_NODE_TYPES:
+                        return _clean_python_docstring(node.text.decode("utf-8", errors="replace"))
                     break  # only the block's first statement counts as a docstring
         return None
 
