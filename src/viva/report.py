@@ -394,10 +394,13 @@ def render_markdown(report: Report) -> str:
     not_attempted = report.classification_counts.get("not_attempted", 0)
     if not_attempted:
         lines.append(f"- **Not attempted:** {not_attempted}")
-    for analysis_note in report.analysis_notes:
-        lines.append(f"- **Analysis:** {analysis_note}")
+    # The indented coverage notes belong to the Answered / Not attempted line
+    # above, so they come first; an Analysis line before them would adopt them
+    # as its children.
     for note in report.coverage_notes:
         lines.append(f"  - {note}")
+    for analysis_note in report.analysis_notes:
+        lines.append(f"- **Analysis:** {analysis_note}")
     lines.append("")
 
     lines.append(_render_section("Strengths", report.strengths))

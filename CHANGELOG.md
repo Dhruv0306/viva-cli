@@ -17,6 +17,10 @@ and
 
 ### Fixed
 
+- Python docstrings were no longer extracted with `tree-sitter-language-pack`
+  1.29.0, which names the node `docstring` instead of `string`; the extractor
+  now accepts both (and the older wrapped shape). A fresh install or Docker
+  build resolves the newest pack, so CI and the image had picked this up.
 - A tree-sitter grammar that could not be downloaded was retried for every
   file in that language (a real Docker run lost about 6 minutes to 14 failed
   downloads of the Java grammar, with a traceback each). Grammars are now

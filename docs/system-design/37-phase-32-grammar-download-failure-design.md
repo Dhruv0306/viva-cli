@@ -188,4 +188,16 @@ sides, by design.
   problem per language, naming the cache directory and the cause).
 - **`ReportBuilder` stays free of I/O.** `load_analysis_notes()` is the one
   function that reads a file.
+- **Found after the first delivery, on pack 1.15.8.** Run against the author's
+  native install (`tree-sitter-language-pack` 1.15.8, not the 1.22.1 the sandbox
+  used), `download()` returns a count with the network down and leaves the
+  cache empty, so the preflight reported success. The per-file fallback still
+  made the run fail fast (one attempt, one warning), but the preflight is now
+  checked against the cache instead of the return value, so the warning comes
+  from the preflight on every version.
+- **Found in the first real report run.** The Markdown `Analysis:` line was
+  placed before the indented coverage notes, so a note such as "6 questions
+  planned but not reached" read as a child of `Analysis` instead of `Answered`.
+  Coverage notes now come first and the `Analysis:` line follows them. The HTML
+  report was not affected (coverage notes have their own list there).
 

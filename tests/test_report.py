@@ -3,6 +3,7 @@ docs/system-design/13-phase-8-report-design.md §13.2/§13.8.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import pytest
@@ -875,3 +876,17 @@ def test_loader_never_fails_when_the_profile_is_unusable(tmp_path, make_path):
         )
         profile_path = str(file)
     assert load_analysis_notes(_session(profile_path=profile_path)) == []
+
+
+def test_markdown_keeps_coverage_notes_directly_under_the_answered_line():
+    # The indented coverage notes belong to the Answered (or Not attempted)
+    # line. An Analysis line placed before them would adopt them as children.
+    report = dataclasses.replace(
+        _build(analysis_notes=[_GRAMMAR_NOTE]),
+        coverage_notes=["6 questions planned but not reached before the session ended."],
+    )
+    lines = render_markdown(report).splitlines()
+
+    answered = next(i for i, line in enumerate(lines) if line.startswith("- **Answered:**"))
+    assert lines[answered + 1] == "  - 6 questions planned but not reached before the session ended."
+    assert lines[answered + 2] == f"- **Analysis:** {_GRAMMAR_NOTE}"

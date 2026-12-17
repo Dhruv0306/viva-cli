@@ -54,7 +54,8 @@ def ensure_grammars(language_keys: Iterable[str]) -> frozenset[str]:
     could not be.
 
     Grammars already in the local cache need no network. The rest are fetched
-    with one `download()` call. If it fails, each language still missing is
+    with one `download()` call. If it fails, or returns but leaves a language
+    out of the cache, each language still missing is
     probed with `get_parser()` (instant for a package version that ships its
     grammars, and it is how such a version is told apart from one that needs
     the network); after the first `DownloadError` the remaining languages are
@@ -71,12 +72,21 @@ def ensure_grammars(language_keys: Iterable[str]) -> frozenset[str]:
     if not missing:
         return frozenset()
 
+    failure: Exception
     try:
         download(missing)
     except Exception as exc:  # noqa: BLE001 - any failure means "not available"
         failure = exc
     else:
-        return frozenset()
+        # A normal return is not proof: tree-sitter-language-pack 1.15.8
+        # returns a count from download() with the network down and nothing
+        # in the cache. Trust the cache, not the return value.
+        still_missing = _missing(missing)
+        if not still_missing:
+            return frozenset()
+        failure = RuntimeError(
+            f"download finished but {', '.join(still_missing)} not in the grammar cache"
+        )
 
     logger.debug("grammar download failed", exc_info=failure)
     unavailable: set[str] = set()
