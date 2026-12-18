@@ -36,7 +36,7 @@ services:
       # docs/system-design/35-phase-30-session-logs-and-duplicate-logging-
       # design.md section 35.2). entrypoint.sh already creates and chowns it.
       - ./logs:/app/logs
-      - tree_sitter_cache:/home/viva/.cache/tree-sitter-language-pack
-
-volumes:
-  tree_sitter_cache:
+      # Deliberately no volume over /home/viva/.cache/tree-sitter-language-pack:
+      # the image bakes the grammars in (Phase 32), and a non-empty volume
+      # there hides them (Phase 34, docs/system-design/39-phase-34-drop-
+      # grammar-cache-volume-design.md).

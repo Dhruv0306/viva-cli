@@ -21,6 +21,7 @@ SERVICE = "viva"
 EXPECTED_OLLAMA_HOST = "http://host.docker.internal:11434"
 EXPECTED_PORT = 8000
 EXPECTED_EXTRA_HOST = "host.docker.internal=host-gateway"
+GRAMMAR_CACHE = "/home/viva/.cache/tree-sitter-language-pack"
 
 
 def check_config(config: dict[str, Any]) -> list[str]:
@@ -58,9 +59,14 @@ def check_config(config: dict[str, Any]) -> list[str]:
         )
 
     mounts = {v.get("target") for v in service.get("volumes", [])}
-    for target in ("/app/data", "/app/logs", "/home/viva/.cache/tree-sitter-language-pack"):
+    for target in ("/app/data", "/app/logs"):
         if target not in mounts:
             problems.append(f"expected a volume mounted at {target}")
+    if GRAMMAR_CACHE in mounts:
+        problems.append(
+            f"a volume is mounted at {GRAMMAR_CACHE}; a non-empty volume there "
+            "hides the grammars baked into the image (design doc 39)"
+        )
 
     return problems
 

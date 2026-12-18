@@ -1023,7 +1023,8 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after; full suite,
   `ruff` and `mypy` clean; the `docker` CI job green; a Docker run with the old
   volume still present uses the image's grammars.
-- **Status:** in progress.
+- **Status:** implemented and unit-tested; a Docker run with the old volume
+  still present is the remaining validation.
 
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**

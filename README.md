@@ -102,14 +102,13 @@ else, set `DOCKER_OLLAMA_HOST` in `.env` before running
 Docker network, not only from `127.0.0.1` (Ollama's own `OLLAMA_HOST`
 setting on the host, e.g. `0.0.0.0`).
 
-**The first analysis in a fresh container** takes a moment longer than
-usual -- `tree-sitter-language-pack` downloads its grammar bundle (about
-22 MB, once, for all languages; nothing is logged) the first time any
-language is analyzed, needing outbound network access from the container,
-same as the native install. It is cached in a Docker-managed volume that
-survives `docker compose down`/`up`, so it happens once per volume, not
-once per container restart. `docker compose down -v` deletes that volume
-and the next analysis downloads the bundle again.
+**Grammars are part of the image.** `tree-sitter-language-pack`'s grammars
+for every language viva analyzes are downloaded when the image is built, so
+the first analysis in a fresh container needs no network access for them and
+`docker compose down -v` cannot remove them. If you ran an earlier version,
+its `tree_sitter_cache` volume is no longer used and can be removed once with
+`docker volume rm viva-cli_tree_sitter_cache` (the prefix is your compose
+project name); leaving it does no harm.
 
 Session data lives in `./data` on your host (bind-mounted, same
 `SESSION_DB_PATH`/`VECTOR_DB_PATH` convention as the native install), so
@@ -315,7 +314,7 @@ viva questiongen https://github.com/<owner>/<repo> [--branch main]
 
 Early build stage — see [`docs/plan.md`](docs/plan.md) for the phased build plan, starting from a Phase 0 walking skeleton through to polish. Not yet ready for general use.
 
-Phases 0-33 are implemented, currently at **v0.6.0** (Phases 30 to 33 are unreleased) (see [`CHANGELOG.md`](CHANGELOG.md)):
+Phases 0-34 are implemented, currently at **v0.6.0** (Phases 30 to 34 are unreleased) (see [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **Phase 0 — walking skeleton.** `viva demo` (still runnable, see below) proved out the two riskiest assumptions before anything else got built: local-model structured-output reliability, and a timer that excludes LLM latency.
 - **Phase 3 — analyze.** Tree-sitter AST extraction and map-reduce Project Profile generation, with a hierarchical-reduce fallback for repos with many modules. [`08-phase-3-analyzer-design.md`](docs/system-design/08-phase-3-analyzer-design.md)

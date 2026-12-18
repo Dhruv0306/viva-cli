@@ -60,11 +60,6 @@ def _good_config() -> dict:
                 "volumes": [
                     {"type": "bind", "source": "/x/data", "target": "/app/data"},
                     {"type": "bind", "source": "/x/logs", "target": "/app/logs"},
-                    {
-                        "type": "volume",
-                        "source": "tree_sitter_cache",
-                        "target": "/home/viva/.cache/tree-sitter-language-pack",
-                    },
                 ],
             }
         }
@@ -101,7 +96,24 @@ def test_missing_volume_is_caught() -> None:
     config = _good_config()
     config["services"]["viva"]["volumes"].pop()
     problems = compose_check.check_config(config)
-    assert any("tree-sitter-language-pack" in p for p in problems)
+    assert any("/app/logs" in p for p in problems)
+
+
+def test_a_volume_over_the_baked_grammar_cache_is_caught() -> None:
+    # Phase 34 (docs/system-design/39-phase-34-drop-grammar-cache-volume-
+    # design.md): a non-empty volume at the cache path hides the grammars the
+    # image baked in.
+    config = _good_config()
+    config["services"]["viva"]["volumes"].append(
+        {
+            "type": "volume",
+            "source": "tree_sitter_cache",
+            "target": "/home/viva/.cache/tree-sitter-language-pack",
+        }
+    )
+    problems = compose_check.check_config(config)
+    assert len(problems) == 1
+    assert "hides the grammars baked into the image" in problems[0]
 
 
 def test_missing_host_gateway_mapping_is_caught() -> None:
@@ -488,3 +500,25 @@ def test_dockerfile_bakes_the_grammars_for_the_runtime_user() -> None:
     assert "supported_language_keys" in dockerfile
     assert "HOME=/home/viva" in dockerfile
     assert "chown -R viva:viva /home/viva/.cache" in dockerfile
+
+
+# -- Phase 34: no grammar cache volume ----------------------------------------
+
+_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_compose_file_declares_no_grammar_cache_volume() -> None:
+    # Config lines only: the file's own comment explains why, by name.
+    lines = (_ROOT / "docker-compose.yml").read_text(encoding="utf-8").splitlines()
+    config = "\n".join(line for line in lines if not line.strip().startswith("#"))
+    assert "tree_sitter_cache" not in config
+    assert ".cache/tree-sitter-language-pack" not in config
+
+
+def test_entrypoint_leaves_the_baked_grammar_cache_alone() -> None:
+    # The image owns it from the build step and nothing mounts over it, so
+    # the entrypoint only fixes the two bind-mounted directories.
+    entrypoint = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
+    assert "mkdir -p /app/data /app/logs\n" in entrypoint
+    assert "chown -R viva:viva /app/data /app/logs\n" in entrypoint
+    assert "/home/viva/.cache" not in entrypoint.replace("# ", "").split("set -e")[1]

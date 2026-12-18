@@ -9,11 +9,13 @@ for general use."
 
 ## [Unreleased]
 
-Phases 30 to 33. See
+Phases 30 to 34. See
 [`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md),
-[`docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md)
+[`docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md),
+[`docs/system-design/37-phase-32-grammar-download-failure-design.md`](docs/system-design/37-phase-32-grammar-download-failure-design.md),
+[`docs/system-design/38-phase-33-grammar-pack-2x-compatibility-design.md`](docs/system-design/38-phase-33-grammar-pack-2x-compatibility-design.md)
 and
-[`docs/system-design/37-phase-32-grammar-download-failure-design.md`](docs/system-design/37-phase-32-grammar-download-failure-design.md).
+[`docs/system-design/39-phase-34-drop-grammar-cache-volume-design.md`](docs/system-design/39-phase-34-drop-grammar-cache-volume-design.md).
 
 ### Fixed
 
@@ -57,6 +59,13 @@ and
 
 ### Changed
 
+- `docker-compose.yml` no longer mounts the `tree_sitter_cache` volume. The
+  image bakes the grammars in, and a non-empty volume at that path hides them
+  (an existing volume, or any pack upgrade, since the cache path contains the
+  pack version). `entrypoint.sh` no longer touches the cache path and
+  `scripts/check_compose_config.py` fails if a volume is mounted there. If you
+  ran an earlier version, remove the unused volume once with
+  `docker volume rm viva-cli_tree_sitter_cache`; leaving it does no harm.
 - Once 3 questions have been asked, a duplicate question is skipped in the
   round it is rejected instead of staying pending and being regenerated every
   round (a real session rejected 39 candidates for 20 questions asked, 13

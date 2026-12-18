@@ -126,6 +126,9 @@ supported language still loaded offline, so the image drops it.
   none`, so a missing baked grammar fails the build instead of the first
   user's run.
 
+Phase 34 (design doc 39) later removed the volume: a non-empty one hides
+the baked grammars, as tested above.
+
 Baking helps Docker only. A native install still downloads on first use, which
 is why 37.3.1 to 37.3.3 are needed regardless.
 

@@ -5,30 +5,29 @@
 # Why this exists: `viva`'s own code creates ./logs/ on every single CLI
 # invocation (cli.py's app callback, unconditional) and ./data/ holds the
 # session/vector DBs (Config.session_db_path/vector_db_path). Both are
-# relative to CWD (/app in this image). tree-sitter-language-pack's own
-# grammar cache (~/.cache/tree-sitter-language-pack, downloaded on first
-# use per language -- design doc §26.4) is the third path this needs to
-# cover. Since Phase 32 the image already holds the grammars viva uses (baked
-# in by the Dockerfile), so this cache normally needs no download; the
-# mkdir/chown stays because the named volume mounted there is what the
-# non-root user writes to. /app itself is owned by root from the Dockerfile's COPY/pip
-# install steps; /app/data is a *bind mount* from the host
-# (docker-compose.yml's `./data:/app/data`), and Docker auto-creates a
-# missing host-side bind-mount target as root-owned; the cache path is a
-# named volume, whose first-use ownership isn't worth leaving to chance
-# either. Any of the three, run as a non-root user with no fix, is a
-# PermissionError on first `mkdir`/write -- the container would crash on
-# startup before the web server ever binds. A build-time `chown` in the
-# Dockerfile can't fix the bind-mount case: the mount's content (and its
-# ownership) only exists at *runtime*, once docker-compose actually
-# attaches the host directory -- whatever the image had baked in for that
-# path gets replaced the moment the mount happens. Fixing ownership here,
-# at container start, is the standard pattern for exactly this (the same
-# one official postgres/mysql images use), not a one-off workaround.
+# relative to CWD (/app in this image). /app itself is owned by root from
+# the Dockerfile's COPY/pip install steps, and both /app/data and /app/logs
+# are *bind mounts* from the host (docker-compose.yml's `./data:/app/data`
+# and `./logs:/app/logs`); Docker auto-creates a missing host-side
+# bind-mount target as root-owned. Run as a non-root user with no fix, that
+# is a PermissionError on first `mkdir`/write -- the container would crash
+# on startup before the web server ever binds. A build-time `chown` in the
+# Dockerfile can't fix it: the mount's content (and its ownership) only
+# exists at *runtime*, once docker-compose actually attaches the host
+# directory -- whatever the image had baked in for that path gets replaced
+# the moment the mount happens. Fixing ownership here, at container start,
+# is the standard pattern for exactly this (the same one official
+# postgres/mysql images use), not a one-off workaround.
+#
+# tree-sitter-language-pack's grammar cache (~/.cache/tree-sitter-language-
+# pack) is deliberately not handled here: the Dockerfile bakes the grammars
+# in and chowns them at build time, and nothing mounts over that path
+# (Phase 34, docs/system-design/39-phase-34-drop-grammar-cache-volume-
+# design.md).
 set -e
 
-mkdir -p /app/data /app/logs /home/viva/.cache/tree-sitter-language-pack
-chown -R viva:viva /app/data /app/logs /home/viva/.cache
+mkdir -p /app/data /app/logs
+chown -R viva:viva /app/data /app/logs
 
 # Plain `su`, not `gosu` -- `gosu` isn't in a base Debian install and its
 # availability via `apt-get install` couldn't be verified without a real
