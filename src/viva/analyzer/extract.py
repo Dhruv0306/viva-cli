@@ -18,11 +18,10 @@ from __future__ import annotations
 import logging
 
 from tree_sitter import Node, Query, QueryCursor
-from tree_sitter_language_pack import get_language, get_parser
 
-from viva.analyzer.grammars import DOWNLOAD_ERRORS
 from viva.analyzer.languages import load_query_source, resolve_language
 from viva.analyzer.models import CodeUnit, FileAnalysis
+from viva.analyzer.pack import DOWNLOAD_ERRORS, get_language, get_parser
 
 logger = logging.getLogger(__name__)
 

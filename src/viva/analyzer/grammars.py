@@ -18,18 +18,9 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 
-import tree_sitter_language_pack as _pack
-from tree_sitter_language_pack import download, downloaded_languages, get_parser
+from viva.analyzer.pack import DOWNLOAD_ERRORS, download, downloaded_languages, get_parser
 
 logger = logging.getLogger(__name__)
-
-# `DownloadError` is looked up by name because requirements.txt allows
-# tree-sitter-language-pack from 0.7 and an older release may not export it.
-# An empty tuple in an `except` clause catches nothing, which is the right
-# behavior there: the general handler still applies.
-DOWNLOAD_ERRORS: tuple[type[Exception], ...] = tuple(
-    err for err in (getattr(_pack, "DownloadError", None),) if err is not None
-)
 
 _REASON_MAX_CHARS = 200
 
