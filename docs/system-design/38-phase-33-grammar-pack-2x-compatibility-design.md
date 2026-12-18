@@ -71,3 +71,21 @@ The whole suite was also run on each pack version below.
 
 Not testable here: the PR #21 CI run itself, a Docker build on 2.x, and
 native Windows on 2.x.
+
+## 38.5 Implementation notes
+
+Full suite (1043 passed, 1 skipped) on each of tree-sitter-language-pack
+1.15.8, 1.22.1, 1.29.0 and 2.2.0, in separate virtual environments; `ruff` and
+`mypy` clean. On 2.2.0 the following were also run by hand: the Phase 32
+preflight with an empty cache and a dead network (one warning, both languages
+unavailable, 0.0 s), the exact Dockerfile bake `python -c` line against a clean
+`HOME` (exit 0, 25 MB with `bundles` removed), and the CI image check against
+that cache with the network blocked (no problems).
+
+The module-level alias to the pack (`_api`, typed `Any`) exists because the
+stubs differ by generation: naming a function that exists in only one of them
+would need a different `type: ignore` per version.
+
+Still to confirm outside the authoring sandbox: PR #21's CI after
+`@dependabot rebase`, a Docker build resolving 2.x, and native Windows on 2.x.
+

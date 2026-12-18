@@ -37,7 +37,7 @@ RUN pip install --no-cache-dir .
 # this step because the build runs as root, whose cache is not `viva`'s. The
 # `bundles` directory holds the downloaded archives and is not needed to load
 # a grammar (checked offline), so it is removed.
-RUN HOME=/home/viva python -c "import tree_sitter_language_pack as t; from viva.analyzer.languages import supported_language_keys; keys = supported_language_keys(); t.download(keys); missing = sorted(set(keys) - set(t.downloaded_languages())); assert not missing, 'grammars not downloaded: ' + ', '.join(missing)" \
+RUN HOME=/home/viva python -c "from viva.analyzer import pack; from viva.analyzer.languages import supported_language_keys; keys = supported_language_keys(); pack.download(keys); missing = sorted(set(keys) - set(pack.downloaded_languages())); assert not missing, 'grammars not downloaded: ' + ', '.join(missing)" \
     && rm -rf /home/viva/.cache/tree-sitter-language-pack/*/bundles \
     && chown -R viva:viva /home/viva/.cache
 

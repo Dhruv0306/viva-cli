@@ -1008,7 +1008,8 @@ Each phase is independently testable and produces a working, demoable slice.
 - No new `Config` field.
 - **Exit criteria:** full suite on pack 1.15.8, 1.22.1, 1.29.0 and 2.2.0;
   `ruff` and `mypy` clean; PR #21 CI green after `@dependabot rebase`.
-- **Status:** in progress.
+- **Status:** implemented and unit-tested on four pack versions; PR #21's CI
+  after a Dependabot rebase is the remaining validation.
 
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**

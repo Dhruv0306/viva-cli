@@ -9,7 +9,7 @@ for general use."
 
 ## [Unreleased]
 
-Phases 30 to 32. See
+Phases 30 to 33. See
 [`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md),
 [`docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md)
 and
@@ -32,6 +32,12 @@ and
 
 ### Added
 
+- viva now runs on both the 1.x and the 2.x API of `tree-sitter-language-pack`
+  (2.x removed `get_parser`, `download`, `downloaded_languages` and
+  `cache_dir`). One module, `viva.analyzer.pack`, is the only place that knows
+  the difference; it lets the widened version bound proposed by Dependabot
+  pass CI unchanged. See
+  [`docs/system-design/38-phase-33-grammar-pack-2x-compatibility-design.md`](docs/system-design/38-phase-33-grammar-pack-2x-compatibility-design.md).
 - The report, `viva analyze` and the Analysis stage line now say when files
   were read as plain text because a grammar could not be downloaded. The report
   has a new `analysis_notes` field (an `Analysis:` line in Markdown, a row in

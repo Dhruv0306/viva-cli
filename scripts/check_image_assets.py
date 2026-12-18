@@ -81,7 +81,7 @@ def main(argv: list[str]) -> int:
     problems = find_problems(Path(spec.origin).parent, Path(argv[1]))
     # Imported here, not at the top: the pure functions above need only the
     # standard library, so the unit tests can load this file without them.
-    import tree_sitter_language_pack as pack
+    from viva.analyzer import pack
     from viva.analyzer.languages import supported_language_keys
 
     problems += find_grammar_problems(supported_language_keys(), pack.get_parser, pack.cache_dir())
