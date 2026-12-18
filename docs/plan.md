@@ -1011,6 +1011,20 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Status:** implemented and unit-tested on four pack versions; PR #21's CI
   after a Dependabot rebase is the remaining validation.
 
+## Phase 34 -- Drop the Grammar Cache Volume
+- Design doc: `docs/system-design/39-phase-34-drop-grammar-cache-volume-design.md`.
+- Phase 32 baked the grammars into the image, but the `tree_sitter_cache`
+  named volume still mounts over the same path. A new empty volume is filled
+  from the image; a non-empty one (every existing user, and every pack
+  upgrade, since the cache path contains the pack version) hides it. Remove
+  the volume, stop `entrypoint.sh` touching the cache path, and make the
+  compose check fail if a volume is mounted there.
+- No new `Config` field.
+- **Exit criteria:** unit tests that fail before and pass after; full suite,
+  `ruff` and `mypy` clean; the `docker` CI job green; a Docker run with the old
+  volume still present uses the image's grammars.
+- **Status:** in progress.
+
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
   A 13-line, one-function file still gets 10 planned questions, including

@@ -322,5 +322,10 @@ history of what was tried and rejected along the way.
   so the analyzer, the Docker bake step and the image check run on both the
   1.x and the 2.x API. No new `Config` field.
 
+- **[39-phase-34-drop-grammar-cache-volume-design.md](39-phase-34-drop-grammar-cache-volume-design.md)**
+  -- the Phase 34 design: remove the `tree_sitter_cache` volume now that the
+  image bakes the grammars in (a non-empty volume hides them), and make the
+  compose check fail if one is mounted there. No new `Config` field.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).
