@@ -9,7 +9,9 @@ for general use."
 
 ## [Unreleased]
 
-Phases 30 to 34. See
+## [0.7.0] - 2026-12-18
+
+Phases 30 to 34: per-session log files and duplicate logging, a resume line and early skipping of duplicate questions, grammar download failures handled once per run and shown in the console and the report, support for both the 1.x and 2.x API of `tree-sitter-language-pack`, and the grammar cache volume removed. See
 [`docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`](docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md),
 [`docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`](docs/system-design/36-phase-31-resume-log-and-early-skip-design.md),
 [`docs/system-design/37-phase-32-grammar-download-failure-design.md`](docs/system-design/37-phase-32-grammar-download-failure-design.md),
