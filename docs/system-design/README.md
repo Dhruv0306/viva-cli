@@ -317,5 +317,10 @@ history of what was tried and rejected along the way.
   the console and the report, and the grammars baked into the Docker image.
   No new `Config` field.
 
+- **[38-phase-33-grammar-pack-2x-compatibility-design.md](38-phase-33-grammar-pack-2x-compatibility-design.md)**
+  -- the Phase 33 design: one import point for `tree-sitter-language-pack`
+  so the analyzer, the Docker bake step and the image check run on both the
+  1.x and the 2.x API. No new `Config` field.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).

@@ -998,6 +998,18 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Status:** implemented and unit-tested; a real run (wiped volume, network
   blocked) and the `docker` CI job are the remaining validation.
 
+## Phase 33 -- Grammar Pack 2.x Compatibility
+- Design doc: `docs/system-design/38-phase-33-grammar-pack-2x-compatibility-design.md`.
+- Dependabot PR #21 widens `tree-sitter-language-pack` to `<3.0`. 2.x removed
+  `get_parser`, `download`, `downloaded_languages` and `cache_dir`, so the
+  package fails at import and every CI job on that PR fails. One import point
+  (`viva.analyzer.pack`) now runs the analyzer, the Docker bake step and the
+  image check on both the 1.x and the 2.x API; the PR is accepted as it is.
+- No new `Config` field.
+- **Exit criteria:** full suite on pack 1.15.8, 1.22.1, 1.29.0 and 2.2.0;
+  `ruff` and `mypy` clean; PR #21 CI green after `@dependabot rebase`.
+- **Status:** in progress.
+
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
   A 13-line, one-function file still gets 10 planned questions, including
