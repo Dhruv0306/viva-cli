@@ -327,5 +327,12 @@ history of what was tried and rejected along the way.
   image bakes the grammars in (a non-empty volume hides them), and make the
   compose check fail if one is mounted there. No new `Config` field.
 
+- **[40-phase-35-bounded-question-plan-design.md](40-phase-35-bounded-question-plan-design.md)**
+  -- the Phase 35 design (proposed): why a one-file repo still plans 10
+  questions, and how to bound the plan by distinct content with one shared
+  "same question" rule, `testing_strategy` only when tests exist, and an
+  architecture quota that scales with source size. No new `Config` field.
+
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).

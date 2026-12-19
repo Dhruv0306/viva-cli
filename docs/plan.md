@@ -1030,11 +1030,26 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Verified, 2026-12-18:** validated on real Docker runs. Released in
   v0.7.0 (2026-12-19).
 
+## Phase 35 -- Bound the Question Plan by Distinct Content
+- Design doc: `docs/system-design/40-phase-35-bounded-question-plan-design.md`
+  (proposed; its decisions are agreed before code).
+- From Phase 27's calibration: a 13-line, one-function file still gets 10
+  planned questions. Reproduced on a synthetic one-file profile, three causes:
+  (1) file-level items repeat module-level items on single-file modules,
+  because the initial plan does not use the "same question" rule that
+  replenishment has used since Phase 26; (2) `testing_strategy` is planned for
+  a repo with no tests; (3) the architecture quota (5 topics plus an extra
+  round) ignores repo size. Fix: one shared question identity, `testing_strategy`
+  only when tests exist, and an architecture quota that scales with the number
+  of source files. Only items that cannot say anything new are dropped; nothing
+  with content to ask about is excluded.
+- No new `Config` field. One INFO line per plan makes the sizing visible.
+- **Exit criteria:** unit tests that fail before and pass after, for each
+  cause; full suite, `ruff` and `mypy` clean; then a real run on `test-c` and
+  on `throttle4j` (the latter's plan must not change).
+- **Status:** design proposed; not started.
+
 ## Backlog (not yet scheduled)
-- **Bound the plan by distinct content (candidate from Phase 27's calibration).**
-  A 13-line, one-function file still gets 10 planned questions, including
-  categories the code cannot support. Scale the plan by what the profile
-  holds. Not started; needs a design pass in `planner.py`.
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against
   the categories/cases no data exists for yet.** The default set in
   Patch B (docs/system-design/22-phase-16-grading-integrity-
