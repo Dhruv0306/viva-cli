@@ -2,8 +2,10 @@
 
 > Part of the full system-design reference. See `README.md` in this folder
 > for the complete set of parts. Design for `docs/plan.md` Phase 36. Written
-> against `main` at v0.7.0. **Status: proposed. The decisions in §41.3 are
-> agreed before any page is written.** Docs only; no application code changes.
+> against `main` at v0.7.0. **Status: D5 (the checker) and the order of work
+> (§41.4) agreed on 2026-12-19; D1 to D4 and D6 are still to be confirmed
+> before any page is written.** Docs only; no application code changes except
+> the checker.
 
 ## 41.1 Why
 
@@ -88,15 +90,15 @@ follows the project rule that coverage and behaviour claims are verified, not
 assumed. Where a design document and the code disagree, the code wins and the
 disagreement is reported in the patch description.
 
-### D5. A small link and path checker (recommended, optional)
+### D5. A small link and path checker (agreed, 2026-12-19)
 
 `scripts/check_docs.py` (standard library only, unit tested like
 `check_compose_config.py`): every relative Markdown link resolves, and every
 backticked path under `src/`, `tests/`, `scripts/` or `docs/` exists. It runs in
 CI. Relative links in release notes already had to be rewritten as absolute links
 (patches 0030 and 0031, with other follow-ups), and nine new pages multiply the
-risk. If declined, the same check is run
-by hand before each docs patch.
+risk. It is wanted in CI, so it is built, with unit tests that fail before the
+script exists and pass after.
 
 ### D6. Style
 
@@ -104,7 +106,7 @@ No em-dashes. Short sentences. Terms defined where first used, not in a
 glossary only. Mermaid diagrams (GitHub renders them). Commands shown for both
 PowerShell and a POSIX shell where they differ. No marketing words.
 
-## 41.4 Order of work
+## 41.4 Order of work (agreed, 2026-12-19)
 
 1. Phase 35 is built and validated first, because `05-question-planning.md`
    describes it.

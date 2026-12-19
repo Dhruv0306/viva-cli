@@ -1051,11 +1051,12 @@ Each phase is independently testable and produces a working, demoable slice.
 
 ## Phase 36 -- Docs for a 2nd or 3rd-Year B.Tech CSE Reader
 - Design doc: `docs/system-design/41-phase-36-docs-rewrite-design.md`
-  (proposed; its decisions are agreed before any page is written).
+  (the checker and the order of work are agreed; the rest is to be confirmed
+  before any page is written).
 - A new `docs/guide/` (nine pages, one request followed from URL to report),
   a rewritten README, `design.md` reading order and glossary link, and a
   workflow-explained `CONTRIBUTING.md`. The 39 design documents, this plan and
-  the changelog are kept as the record. Optional `scripts/check_docs.py` checks
+  the changelog are kept as the record. `scripts/check_docs.py` checks
   relative links and file paths named in the docs, in CI. Docs only.
 - Starts after Phase 35 so the planning page describes the shipped behavior.
 - **Exit criteria:** full suite, `ruff` and `mypy` clean; the docs check passes;
