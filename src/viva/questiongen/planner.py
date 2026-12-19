@@ -175,7 +175,10 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
     `max_questions` items only if the profile has too few source modules
     *and files within them* (and, since Phase 13, architecture topics)
     to fill every slot -- never pads with duplicate (category, module,
-    file[, architecture_topic]) combinations to hit the count.
+    file[, architecture_topic]) combinations to hit the count. Since
+    Phase 35 a file-level item that targets the same code as a planned
+    module-level item counts as a duplicate (`question_identity`), and no
+    `testing_strategy` item is planned for a profile with no test files.
 
     Pass order (docs/system-design/18-phase-13-architecture-tier-
     questions-design.md §18.2): one slot per architecture topic, then one
@@ -267,6 +270,13 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
         if len(items) >= max_questions:
             break
         if category == "testing_strategy":
+            # Phase 35 (docs/system-design/40-phase-35-bounded-question-
+            # plan-design.md D2): the Analyzer sets this flag when it saw
+            # at least one test file. Without one there is nothing to ask
+            # about, and the source-module fallback above would plan a
+            # question the code cannot support.
+            if not profile.test_coverage_present:
+                continue
             target_module = testing_target
         else:
             target_module = source_module_names[0] if source_module_names else None

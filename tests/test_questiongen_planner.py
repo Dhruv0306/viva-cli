@@ -509,3 +509,46 @@ def test_plan_for_a_ceiling_is_a_prefix_of_the_plan_for_a_larger_ceiling(profile
 
     for n in range(1, 30):
         assert plans[n + 1][: len(plans[n])] == plans[n]
+
+
+# --- Phase 35 D2: testing_strategy only when the profile has tests ---
+
+
+@pytest.mark.parametrize("budget", [10, 20])
+def test_no_testing_strategy_item_when_the_repo_has_no_tests(budget):
+    plan = build_coverage_plan(_tiny_profile(tests=False), _config(max_questions=budget))
+
+    assert [i for i in plan if i.category == "testing_strategy"] == []
+
+
+def test_testing_strategy_targets_the_tests_module_when_tests_exist():
+    files = [
+        _file("src/a.py", "src", size_bytes=2000),
+        _file("tests/test_a.py", "tests", size_bytes=500, is_test=True),
+    ]
+    profile = _profile([_Module("src", 1), _Module("tests", 1)], sampled_files=files)
+    plan = build_coverage_plan(profile, _config(max_questions=_BASELINE_SLOTS))
+
+    testing = [i for i in plan if i.category == "testing_strategy"]
+    assert [i.target_module for i in testing] == ["tests"]
+
+
+def test_testing_strategy_falls_back_to_the_source_module_for_colocated_tests():
+    # Go-style *_test.go next to the code: no tests/ directory, but the
+    # Analyzer saw a test file, so the flag is set and the question stays.
+    files = [
+        _file("pkg/a.go", "pkg", size_bytes=2000),
+        _file("pkg/a_test.go", "pkg", size_bytes=500, is_test=True),
+    ]
+    profile = _profile([_Module("pkg", 2)], sampled_files=files)
+    plan = build_coverage_plan(profile, _config(max_questions=_BASELINE_SLOTS))
+
+    testing = [i for i in plan if i.category == "testing_strategy"]
+    assert [i.target_module for i in testing] == ["pkg"]
+
+
+def test_other_categories_are_unaffected_when_there_are_no_tests():
+    with_tests = build_coverage_plan(_tiny_profile(tests=True), _config(max_questions=_BASELINE_SLOTS))
+    without = build_coverage_plan(_tiny_profile(tests=False), _config(max_questions=_BASELINE_SLOTS))
+
+    assert {i.category for i in with_tests} - {i.category for i in without} == {"testing_strategy"}
