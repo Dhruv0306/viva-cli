@@ -1047,7 +1047,11 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after, for each
   cause; full suite, `ruff` and `mypy` clean; then a real run on `test-c` and
   on `throttle4j` (the latter's plan must not change).
-- **Status:** design proposed; not started.
+- **Status:** design agreed (2026-12-19); implementation in progress.
+- **Patches:** 0087 refactor (shared identity, no behavior change), 0088 D1,
+  0089 D2, 0090 D3 plus the plan-size log line, 0091 docs and changelog. Then
+  the real runs, then release **v0.8.0** (minor bump for a planning behavior
+  change; cut after the runs pass).
 
 ## Phase 36 -- Docs for a 2nd or 3rd-Year B.Tech CSE Reader
 - Design doc: `docs/system-design/41-phase-36-docs-rewrite-design.md`
@@ -1059,6 +1063,7 @@ Each phase is independently testable and produces a working, demoable slice.
   the changelog are kept as the record. `scripts/check_docs.py` checks
   relative links and file paths named in the docs, in CI. Docs only.
 - Starts after Phase 35 so the planning page describes the shipped behavior.
+- Docs only, so it does not hold up v0.8.0; it ships with the next release.
 - **Exit criteria:** full suite, `ruff` and `mypy` clean; the docs check passes;
   a reader at the target level follows the quick start and the end-to-end page
   unaided.

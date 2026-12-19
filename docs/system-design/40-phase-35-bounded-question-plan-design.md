@@ -2,8 +2,9 @@
 
 > Part of the full system-design reference. See `README.md` in this folder
 > for the complete set of parts. Design for `docs/plan.md` Phase 35. Written
-> against `main` at v0.7.0. **Status: proposed. The decisions in §40.3 are
-> agreed before code is written; nothing here is built yet.**
+> against `main` at v0.7.0. **Status: decisions D1 to D5 agreed on 2026-12-19
+> (D1 with the architecture carve-out below); implementation follows the
+> sequence in §40.9.**
 
 ## 40.1 What happened
 
@@ -72,9 +73,16 @@ for these three cases.
 
 Move `_dedup_key` out of `planning.py` into `questiongen/planner.py` as the
 public `question_identity()`, with a helper `single_file_modules(profile)`.
-`build_coverage_plan`'s internal `_add` rejects an item whose identity is
-already in the plan. `planning.py` imports both, so the planner and
-replenishment cannot drift apart. Fixes F1.
+`build_coverage_plan`'s internal `_add` rejects a per-module or file-level
+item whose identity is already in the plan. `planning.py` imports both, so the
+planner and replenishment cannot drift apart. Fixes F1.
+
+**Carve-out: architecture items are not checked against the identity.** The
+planner allows several questions per topic on purpose (the Pass 1.5 extra
+round, §18.2), tracked by an occurrence count in `_add`. Applying the identity
+there would silently remove the extra round. Replenishment keeps its own
+topic-level rule for architecture items, because it compares against questions
+already asked, not against a plan being built.
 
 `planning.py` already imports from `viva.questiongen`, so the dependency
 direction does not change.
@@ -127,7 +135,9 @@ to add logging afterwards (Phase 30), so this one starts with it.
 
 ## 40.4 Expected effect
 
-Traced by hand through the passes, not run (the tests below will pin them):
+Traced by hand through the passes, then confirmed with a throwaway prototype
+of D1 to D3 (not committed). The first three rows matched exactly; the tests
+below pin them:
 
 | Profile | `max_questions` | Before | After |
 |---|---|---|---|
@@ -136,6 +146,15 @@ Traced by hand through the passes, not run (the tests below will pin them):
 | Three source files and tests | 10 | 10, the last a repeated `overview` | 10, the last a file-level item |
 | A repo with four or more source files and tests (`throttle4j` is expected to be one; its profile was not inspected for this document) | any | the full plan | unchanged |
 
+A scratch run of the existing suite against that prototype gave 1044 passed
+and 2 failed. Both failures are in `tests/test_questiongen_planner.py`
+(`test_pass_3_fills_remaining_slots_with_file_level_items_when_modules_run_out`
+and `test_pass_3_prefers_largest_files_first`). Each uses a three-source-file
+profile with a budget that assumes the extra architecture round runs. Under D3
+three files get no extra round, so those tests are adjusted (four or more
+files, or a smaller budget) in the patch that changes the quota. They are
+expectations about the old quota, not about a behavior worth keeping.
+
 ## 40.5 Tests and real-world validation
 
 Unit tests, each confirmed failing against `main` before the fix:
@@ -143,9 +162,12 @@ Unit tests, each confirmed failing against `main` before the fix:
 1. One source file, no tests, budgets 10 and 20: no `testing_strategy`,
    architecture topics exactly `{overview, pipeline}`, no repeated identity,
    5 items. (Fails F1, F2 and F3 today.)
-2. Property check: for several profiles including every fixture under
-   `tests/fixtures/golden_repos/`, no two planned items share a
-   `question_identity`.
+2. Property check: for several profiles, no two planned non-architecture
+   items share a `question_identity`. Using the fixtures under
+   `tests/fixtures/golden_repos/` needs a profile built without an LLM; if
+   that is not possible the property runs on synthetic profiles instead.
+   Also: the plan for a ceiling of N is a prefix of the plan for any larger
+   ceiling (§40.8).
 3. `testing_strategy` is absent when `test_coverage_present` is false and
    present when it is true, including the co-located-tests case.
 4. The extra architecture round is absent at `S = 3` and present at `S = 4`;
@@ -177,3 +199,37 @@ built.
 - `max_questions` and how it is derived from the duration.
 - Retrieval, grounding and the distance filter.
 - The 5 categories and the 5 topic names.
+
+## 40.8 Upgrade compatibility and prefix stability
+
+Plan item ids are positional (`q_01`, `q_02`, ...). A resumed session reloads
+its stored items and does not re-plan, so resume is safe. Replenishment does
+re-plan, and skips items whose id is already stored. For a session created
+before this phase and replenished after it, an id can now name a different
+item. The worst case is slightly different replenishment that still ends in
+`QUESTIONS_EXHAUSTED`; nothing crashes and no schema changes. A test replenishes
+against stored rows from an old-style plan to confirm that.
+
+Replenishment also depends on a plan for a larger ceiling starting with the
+same items as the plan for a smaller one. D1 to D3 keep that true because they
+depend only on the profile, never on `max_questions`. A test asserts it, so a
+later change cannot break it quietly.
+
+## 40.9 Implementation sequence and release
+
+Each patch keeps the full suite, `ruff` and `mypy` green. Behavior changes
+ship with a test that was shown failing on the previous patch.
+
+| Patch | Content |
+|---|---|
+| 0086 | This design update and the plan entry (docs only) |
+| 0087 | Refactor, no behavior change: `single_file_modules()` and `question_identity()` public in `planner.py`; `planning.py` imports them |
+| 0088 | D1: the planner rejects duplicate non-architecture identities; prefix-stability test |
+| 0089 | D2: `testing_strategy` only when `test_coverage_present` |
+| 0090 | D3 and D5: scaled architecture quota, the INFO log line, the two adjusted tests |
+| 0091 | Docs: Phase 35 marked implemented, `CHANGELOG` Unreleased entry |
+
+Then the real runs in §40.5. The release is **v0.8.0**: a user-visible change
+in planning behavior is a minor bump while the project is on 0.x. It is cut
+after the real runs pass, not before. Phase 36 is docs only and does not hold
+it back; its changes ship in the next release.

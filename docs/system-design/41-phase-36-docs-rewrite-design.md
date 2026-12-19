@@ -118,6 +118,9 @@ PowerShell and a POSIX shell where they differ. No marketing words.
 
 Patch numbers are assigned when each patch is delivered.
 
+Phase 36 is docs only, so it does not delay the v0.8.0 release of Phase 35;
+its changes ship in the next release.
+
 ## 41.5 Exit criteria
 
 - The full suite, `ruff` and `mypy` stay clean (no code changes except D5).
