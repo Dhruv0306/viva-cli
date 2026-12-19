@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections import Counter
 from collections.abc import Sequence
 
 from viva.config import Config
 from viva.profile import ProjectProfile
 from viva.questiongen import build_coverage_plan
+from viva.questiongen.planner import question_identity, single_file_modules
 from viva.questiongen.models import QuestionPlanItem
 from viva.storage import QARecordRow
 from viva.storage.session_store import ANSWERED, ASKED
@@ -118,30 +118,6 @@ def rank_pending_items(
     return followups + sorted(non_followups, key=_priority)
 
 
-def _dedup_key(
-    category: str,
-    target_module: str | None,
-    target_file: str | None,
-    architecture_topic: str | None,
-    single_file_modules: frozenset[str],
-) -> tuple[str | None, ...]:
-    """What "the same question" means for replenishment (docs/system-
-    design/31-phase-26-followups-design.md §31.2).
-
-    Architecture questions are the same when the topic is. Per-module
-    questions are the same when category and target are. In a module with
-    exactly one source file, a file-level item and a module-level item
-    target the same code, so they share a key; in a module with several
-    files they do not, because a file-level question really does ask about
-    something narrower.
-    """
-    if category == "architecture":
-        return (category, architecture_topic)
-    if target_file and target_module in single_file_modules:
-        return (category, target_module, None)
-    return (category, target_module, target_file)
-
-
 def compute_replenished_plan(
     profile: ProjectProfile,
     config: Config,
@@ -167,7 +143,7 @@ def compute_replenished_plan(
     §31.2): returns only the *new, non-duplicate* items to add, or `None`
     when none remain. A new item is dropped when it is a near-duplicate of
     one already asked (same category and same effective target, see
-    `_dedup_key`), or of an earlier item in this same batch. If a whole
+    `question_identity`), or of an earlier item in this same batch. If a whole
     window of the plan is near-duplicates, the ceiling is raised again, so
     a fresh item sitting behind some duplicates is still found; `None` is
     returned only when the planner itself runs out. That `None` is the
@@ -187,12 +163,7 @@ def compute_replenished_plan(
             return None
         return new_plan
 
-    source_files_per_module = Counter(
-        f.module for f in profile.sampled_files if not f.is_test
-    )
-    single_file_modules = frozenset(
-        module for module, count in source_files_per_module.items() if count == 1
-    )
+    single_modules = single_file_modules(profile)
 
     def key_of(
         category: str,
@@ -200,8 +171,8 @@ def compute_replenished_plan(
         target_file: str | None,
         architecture_topic: str | None,
     ) -> tuple[str | None, ...]:
-        return _dedup_key(
-            category, target_module, target_file, architecture_topic, single_file_modules
+        return question_identity(
+            category, target_module, target_file, architecture_topic, single_modules
         )
 
     persisted_ids = {r.question_id for r in persisted}

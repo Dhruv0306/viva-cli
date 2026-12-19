@@ -4,7 +4,11 @@ from viva.analyzer.models import AnalysisStats
 from viva.config import Config
 from viva.ingest.models import ExclusionStats, SampledFile
 from viva.profile import ProjectProfile
-from viva.questiongen.planner import build_coverage_plan
+from viva.questiongen.planner import (
+    build_coverage_plan,
+    question_identity,
+    single_file_modules,
+)
 from viva.questiongen.retrieval import ARCHITECTURE_TOPICS
 
 _ALL_CATEGORIES = {
@@ -374,3 +378,60 @@ def test_pass_3_does_not_run_when_module_level_slots_already_fill_budget():
     plan = build_coverage_plan(profile, _config(max_questions=_BASELINE_SLOTS))
 
     assert all(item.target_file is None for item in plan)
+
+
+# --- question_identity / single_file_modules (Phase 35, design doc 40 D1) ---
+
+
+def test_single_file_modules_counts_only_non_test_files():
+    files = [
+        _file("src/only.py", "src"),
+        _file("lib/a.py", "lib"),
+        _file("lib/b.py", "lib"),
+        _file("tests/test_only.py", "tests", is_test=True),
+        _file("src/test_inline.py", "src", is_test=True),
+    ]
+    profile = _profile([_Module("src", 1), _Module("lib", 2), _Module("tests", 2)], sampled_files=files)
+
+    assert single_file_modules(profile) == frozenset({"src"})
+
+
+def test_single_file_modules_is_empty_without_sampled_files():
+    profile = _profile([_Module("src", 3)], sampled_files=[])
+
+    assert single_file_modules(profile) == frozenset()
+
+
+def test_identity_of_architecture_items_depends_only_on_topic():
+    one = question_identity("architecture", None, None, "overview", frozenset())
+    two = question_identity("architecture", "src", "src/a.py", "overview", frozenset({"src"}))
+
+    assert one == two
+    assert one != question_identity("architecture", None, None, "pipeline", frozenset())
+
+
+def test_identity_file_level_matches_module_level_in_a_single_file_module():
+    single = frozenset({"src"})
+
+    module_level = question_identity("error_handling", "src", None, None, single)
+    file_level = question_identity("error_handling", "src", "src/only.py", None, single)
+
+    assert module_level == file_level
+
+
+def test_identity_file_level_differs_from_module_level_in_a_multi_file_module():
+    module_level = question_identity("error_handling", "src", None, None, frozenset())
+    file_level = question_identity("error_handling", "src", "src/a.py", None, frozenset())
+
+    assert module_level != file_level
+
+
+def test_identity_differs_across_categories_and_files():
+    single = frozenset()
+
+    assert question_identity("error_handling", "src", None, None, single) != question_identity(
+        "tech_choice_rationale", "src", None, None, single
+    )
+    assert question_identity("error_handling", "src", "src/a.py", None, single) != question_identity(
+        "error_handling", "src", "src/b.py", None, single
+    )

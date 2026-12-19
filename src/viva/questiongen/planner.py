@@ -54,6 +54,8 @@ module's richest files instead of one broad module-level question.
 """
 from __future__ import annotations
 
+from collections import Counter
+
 from viva.config import Config
 from viva.ingest.models import SampledFile
 from viva.profile import ProjectProfile
@@ -130,6 +132,40 @@ def _ranked_files_by_module(sampled_files: list[SampledFile]) -> dict[str, list[
         files.sort(key=lambda f: (not f.always_include, -f.size_bytes))
         ranked[module] = [f.path for f in files]
     return ranked
+
+
+def single_file_modules(profile: ProjectProfile) -> frozenset[str]:
+    """Modules with exactly one non-test sampled file.
+
+    In such a module a file-level item and a module-level item target the
+    same code (docs/system-design/31-phase-26-followups-design.md §31.2).
+    """
+    counts = Counter(f.module for f in profile.sampled_files if not f.is_test)
+    return frozenset(module for module, count in counts.items() if count == 1)
+
+
+def question_identity(
+    category: str,
+    target_module: str | None,
+    target_file: str | None,
+    architecture_topic: str | None,
+    single_file_modules: frozenset[str],
+) -> tuple[str | None, ...]:
+    """What "the same question" means (docs/system-design/31-phase-26-
+    followups-design.md §31.2).
+
+    Architecture questions are the same when the topic is. Per-module
+    questions are the same when category and target are. In a module with
+    exactly one source file, a file-level item and a module-level item
+    target the same code, so they share an identity; in a module with
+    several files they do not, because a file-level question really does
+    ask about something narrower.
+    """
+    if category == "architecture":
+        return (category, architecture_topic)
+    if target_file and target_module in single_file_modules:
+        return (category, target_module, None)
+    return (category, target_module, target_file)
 
 
 def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[QuestionPlanItem]:
