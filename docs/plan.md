@@ -1047,7 +1047,7 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after, for each
   cause; full suite, `ruff` and `mypy` clean; then a real run on `test-c` and
   on `throttle4j` (the latter's plan must not change).
-- **Status:** design agreed (2026-12-19); implementation in progress.
+- **Status:** implemented in patches 0087 to 0091 (2026-12-19); unit-tested. The real runs on `viva-cli-test-c` and `throttle4j` are the remaining validation, then release v0.8.0.
 - **Patches:** 0087 refactor (shared identity, no behavior change), 0088 D1,
   0089 D2, 0090 D3 plus the plan-size log line, 0091 docs and changelog. Then
   the real runs, then release **v0.8.0** (minor bump for a planning behavior

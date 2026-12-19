@@ -3,8 +3,8 @@
 > Part of the full system-design reference. See `README.md` in this folder
 > for the complete set of parts. Design for `docs/plan.md` Phase 35. Written
 > against `main` at v0.7.0. **Status: decisions D1 to D5 agreed on 2026-12-19
-> (D1 with the architecture carve-out below); implementation follows the
-> sequence in §40.9.**
+> (D1 with the architecture carve-out below); implemented in patches 0087 to
+> 0091; the real runs in §40.5 are the remaining check.**
 
 ## 40.1 What happened
 
@@ -214,6 +214,24 @@ Replenishment also depends on a plan for a larger ceiling starting with the
 same items as the plan for a smaller one. D1 to D3 keep that true because they
 depend only on the profile, never on `max_questions`. A test asserts it, so a
 later change cannot break it quietly.
+
+## 40.10 Implementation notes
+
+Details that came up while building, recorded so the design matches the code:
+
+- **D2 follows the Analyzer's flag, not the directory name.** A repo with a
+  `tests/` directory whose sample happens to hold no test file has
+  `test_coverage_present` false and gets no `testing_strategy` item. With no
+  sampled test file there is no test chunk to ground against anyway.
+- **D3 counts source modules only.** Files under `docs/`, `scripts/` and the
+  like do not raise the count; an all-non-source repo counts every non-test
+  file, the same fallback the planner uses for `source_module_names`.
+- **Log line.** `Question plan sized by content: source_files=%s tests=%s
+  architecture_topics=%d extra_round=%s items=%d`, with `source_files=unknown`
+  when the profile lists no sampled files.
+- **Adjusted tests.** The two Pass 3 tests that assumed the extra round at
+  three source files now use the baseline budget; no other existing test
+  changed.
 
 ## 40.9 Implementation sequence and release
 

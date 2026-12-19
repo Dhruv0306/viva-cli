@@ -9,6 +9,30 @@ for general use."
 
 ## [Unreleased]
 
+Phase 35: the question plan is bounded by distinct content, so a tiny repo is no longer planned for questions its code cannot support. See
+[`docs/system-design/40-phase-35-bounded-question-plan-design.md`](docs/system-design/40-phase-35-bounded-question-plan-design.md).
+
+### Fixed
+
+- A repo with one source file planned the same question twice: with a large
+  budget the plan held three file-level items that targeted exactly the code
+  of their module-level twins. The planner now uses the same "same question"
+  rule that replenishment has used since Phase 26.
+- `testing_strategy` was planned for a repo with no test files, falling back
+  to the largest source module. It is now planned only when the Analyzer saw
+  at least one test file (co-located tests such as Go's `*_test.go` still count).
+
+### Changed
+
+- The architecture quota scales with the number of non-test source files in
+  the profile: one file plans only the `overview` and `pipeline` topics, the
+  extra round per topic needs four or more files, and a profile with no
+  sampled files keeps the full quota. A one-file repo with no tests now plans
+  5 questions instead of 10 (17 at a budget of 20).
+- Each plan logs one INFO line with the source file count, whether tests
+  exist, the number of architecture topics, the extra-round decision and the
+  item count.
+
 ## [0.7.0] - 2026-12-18
 
 Phases 30 to 34: per-session log files and duplicate logging, a resume line and early skipping of duplicate questions, grammar download failures handled once per run and shown in the console and the report, support for both the 1.x and 2.x API of `tree-sitter-language-pack`, and the grammar cache volume removed. See
