@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import dataclasses
+
+import pytest
+
 from viva.analyzer.models import AnalysisStats
 from viva.config import Config
 from viva.ingest.models import ExclusionStats, SampledFile
@@ -435,3 +439,73 @@ def test_identity_differs_across_categories_and_files():
     assert question_identity("error_handling", "src", "src/a.py", None, single) != question_identity(
         "error_handling", "src", "src/b.py", None, single
     )
+
+
+# --- Phase 35 D1: the planner uses the shared identity (design doc 40) ---
+
+
+def _tiny_profile(*, tests: bool = False) -> ProjectProfile:
+    """One 380-byte source file at module `src`; the shape of the Phase 27
+    calibration repo (viva-cli-test-c)."""
+    files = [_file("src/hello.py", "src", size_bytes=380, always_include=True)]
+    profile = _profile([_Module("src", 1)], sampled_files=files)
+    return dataclasses.replace(profile, test_coverage_present=tests)
+
+
+@pytest.mark.parametrize("budget", [10, 20, 30])
+def test_single_file_repo_plan_never_repeats_a_question_identity(budget):
+    profile = _tiny_profile()
+    plan = build_coverage_plan(profile, _config(max_questions=budget))
+
+    single = single_file_modules(profile)
+    identities = [
+        question_identity(i.category, i.target_module, i.target_file, i.architecture_topic, single)
+        for i in plan
+        if i.category != "architecture"
+    ]
+    assert len(identities) == len(set(identities))
+
+
+def test_single_file_repo_gets_no_file_level_items():
+    # The module's only file IS the module: a file-level question would
+    # target exactly the code its module-level twin already does.
+    plan = build_coverage_plan(_tiny_profile(), _config(max_questions=30))
+
+    assert [i for i in plan if i.target_file is not None] == []
+
+
+def test_architecture_extra_round_survives_the_identity_check():
+    # Several questions per topic are deliberate (Pass 1.5), so the identity
+    # rule must not apply to architecture items.
+    files = [_file(f"src/m{n}.py", "src", size_bytes=1000 + n) for n in range(4)]
+    profile = _profile([_Module("src", 4)], sampled_files=files)
+    plan = build_coverage_plan(profile, _config(max_questions=30))
+
+    per_topic = [sum(1 for i in plan if i.architecture_topic == t) for t in ARCHITECTURE_TOPICS]
+    assert per_topic == [2] * len(ARCHITECTURE_TOPICS)
+
+
+def _plan_profiles() -> list[ProjectProfile]:
+    multi_files = [
+        _file("src/a.py", "src", size_bytes=3000), _file("src/b.py", "src", size_bytes=2000),
+        _file("lib/c.py", "lib", size_bytes=1500), _file("lib/d.py", "lib", size_bytes=900),
+        _file("tests/test_a.py", "tests", size_bytes=600, is_test=True),
+    ]
+    return [
+        _tiny_profile(),
+        _tiny_profile(tests=True),
+        _profile([_Module("src", 2), _Module("lib", 2), _Module("tests", 1)], sampled_files=multi_files),
+        _profile([_Module("auth", 5), _Module("payments", 3)]),
+    ]
+
+
+@pytest.mark.parametrize("profile_index", range(4))
+def test_plan_for_a_ceiling_is_a_prefix_of_the_plan_for_a_larger_ceiling(profile_index):
+    # Replenishment re-plans with a larger ceiling and skips stored ids, so
+    # the first N items must not change as the ceiling grows (design doc 40
+    # §40.8). Guards every later change in this phase.
+    profile = _plan_profiles()[profile_index]
+    plans = {n: build_coverage_plan(profile, _config(max_questions=n)) for n in range(1, 31)}
+
+    for n in range(1, 30):
+        assert plans[n + 1][: len(plans[n])] == plans[n]

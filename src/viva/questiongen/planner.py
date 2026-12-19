@@ -208,7 +208,8 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
     )
 
     items: list[QuestionPlanItem] = []
-    seen: set[tuple[QuestionCategory, str | None, str | None, str | None, int]] = set()
+    seen: set[tuple[str | int | None, ...]] = set()
+    single_modules = single_file_modules(profile)
 
     def _add(
         category: QuestionCategory,
@@ -216,22 +217,28 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
         target_file: str | None = None,
         architecture_topic: str | None = None,
     ) -> bool:
+        key: tuple[str | int | None, ...]
         if category == "architecture":
             # Phase 13 (docs/system-design/18-phase-13-architecture-tier-
             # questions-design.md §18.2): multiple questions per topic are
             # allowed and expected -- target_module/target_file are always
-            # None for every architecture item, so the plain
-            # (category, module, file) key below would treat every one of
-            # them as an identical duplicate and silently drop all but the
-            # first. Key on an occurrence count instead, so each new
-            # instance of the same topic gets a fresh key.
+            # None for every architecture item, so a plain identity would
+            # treat every one of them as a duplicate and silently drop all
+            # but the first. Key on an occurrence count instead, so each
+            # new instance of the same topic gets a fresh key.
             occurrence = sum(
                 1 for item in items
                 if item.category == "architecture" and item.architecture_topic == architecture_topic
             )
+            key = (category, architecture_topic, occurrence)
         else:
-            occurrence = 0
-        key = (category, target_module, target_file, architecture_topic, occurrence)
+            # Phase 35 (docs/system-design/40-phase-35-bounded-question-
+            # plan-design.md D1): the same rule replenishment uses, so a
+            # file-level item in a one-file module is not planned beside
+            # the module-level item that targets the same code.
+            key = question_identity(
+                category, target_module, target_file, architecture_topic, single_modules
+            )
         if key in seen:
             return False
         seen.add(key)
