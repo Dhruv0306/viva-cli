@@ -54,6 +54,7 @@ module's richest files instead of one broad module-level question.
 """
 from __future__ import annotations
 
+import logging
 from collections import Counter
 
 from viva.config import Config
@@ -134,6 +135,22 @@ def _ranked_files_by_module(sampled_files: list[SampledFile]) -> dict[str, list[
     return ranked
 
 
+logger = logging.getLogger(__name__)
+
+# Phase 35 (docs/system-design/40-phase-35-bounded-question-plan-design.md
+# D3): the architecture quota scales with how much source there is. These
+# are not calibrated against real data yet -- the Phase 35 real runs are the
+# check -- and are module constants, not Config fields, on purpose (D4).
+#
+# One source file has no room for security/integration/concurrency angles;
+# those topics are still skipped at ask time when nothing grounds them, but
+# planning them for a file the size of a tweet only burns slots.
+_SINGLE_FILE_TOPICS = ("overview", "pipeline")
+# Pass 1.5's second round per topic needs enough files for a topic to have a
+# second angle.
+_EXTRA_ARCH_ROUND_MIN_FILES = 4
+
+
 def single_file_modules(profile: ProjectProfile) -> frozenset[str]:
     """Modules with exactly one non-test sampled file.
 
@@ -179,6 +196,11 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
     Phase 35 a file-level item that targets the same code as a planned
     module-level item counts as a duplicate (`question_identity`), and no
     `testing_strategy` item is planned for a profile with no test files.
+    Also since Phase 35, the architecture quota scales with the number of
+    non-test source files the profile lists: one file plans only the
+    `overview` and `pipeline` topics, and the extra round (Pass 1.5) needs
+    at least `_EXTRA_ARCH_ROUND_MIN_FILES` files. A profile that lists no
+    sampled files keeps the full quota.
 
     Pass order (docs/system-design/18-phase-13-architecture-tier-
     questions-design.md §18.2): one slot per architecture topic, then one
@@ -209,6 +231,21 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
     testing_target = test_module if test_module is not None else (
         source_module_names[0] if source_module_names else None
     )
+
+    # Phase 35 D3: count the non-test source files the profile lists. Only
+    # files in source modules count (docs/scripts are not what the
+    # architecture questions are about); an all-docs repo counts every
+    # non-test file, mirroring the source_module_names fallback above. With
+    # no sampled files at all there is nothing to scale by, so the quota
+    # stays what it was before Phase 35.
+    non_test_files = [f for f in profile.sampled_files if not f.is_test]
+    source_files = [f for f in non_test_files if _is_source_module(f.module)] or non_test_files
+    sized_by_content = bool(profile.sampled_files)
+    if sized_by_content and len(source_files) == 1:
+        topics = [t for t in ARCHITECTURE_TOPICS if t in _SINGLE_FILE_TOPICS]
+    else:
+        topics = list(ARCHITECTURE_TOPICS)
+    extra_round = (not sized_by_content) or len(source_files) >= _EXTRA_ARCH_ROUND_MIN_FILES
 
     items: list[QuestionPlanItem] = []
     seen: set[tuple[str | int | None, ...]] = set()
@@ -259,7 +296,7 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
     # Pass 1: guarantee one slot per architecture topic (Phase 13 --
     # replaces the single architecture slot the original FR12 category
     # set got), then one slot per each of the remaining four categories.
-    for topic in ARCHITECTURE_TOPICS:
+    for topic in topics:
         if len(items) >= max_questions:
             break
         _add("architecture", None, architecture_topic=topic)
@@ -293,7 +330,7 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
     # starve Pass 2/3 entirely). Revisit as a config knob (e.g.
     # ARCHITECTURE_EXTRA_ROUNDS) if one extra question per topic isn't
     # enough depth in practice.
-    for topic in ARCHITECTURE_TOPICS:
+    for topic in topics if extra_round else ():
         if len(items) >= max_questions:
             break
         _add("architecture", None, architecture_topic=topic)
@@ -340,4 +377,10 @@ def build_coverage_plan(profile: ProjectProfile, config: Config) -> list[Questio
                     break
             rank += 1
 
+    logger.info(
+        "Question plan sized by content: source_files=%s tests=%s "
+        "architecture_topics=%d extra_round=%s items=%d",
+        len(source_files) if sized_by_content else "unknown",
+        profile.test_coverage_present, len(topics), extra_round, len(items),
+    )
     return items

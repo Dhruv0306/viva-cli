@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import dataclasses
+import logging
 
 import pytest
 
 from viva.analyzer.models import AnalysisStats
 from viva.config import Config
 from viva.ingest.models import ExclusionStats, SampledFile
+from viva.planning import compute_replenished_plan
 from viva.profile import ProjectProfile
 from viva.questiongen.planner import (
     build_coverage_plan,
@@ -14,6 +16,7 @@ from viva.questiongen.planner import (
     single_file_modules,
 )
 from viva.questiongen.retrieval import ARCHITECTURE_TOPICS
+from viva.storage import QARecordRow
 
 _ALL_CATEGORIES = {
     "architecture", "implementation_detail", "tech_choice_rationale",
@@ -301,7 +304,9 @@ def test_pass_3_fills_remaining_slots_with_file_level_items_when_modules_run_out
         _file("src/utils.py", "src", size_bytes=1000),
     ]
     profile = _profile([_Module("src", 10), _Module("docs", 8)], sampled_files=files)
-    budget = _WITH_ARCH_TOPUP_SLOTS + 3
+    # Three source files get no Pass 1.5 extra round (Phase 35 D3), so the
+    # baseline alone precedes Pass 3.
+    budget = _BASELINE_SLOTS + 3
     plan = build_coverage_plan(profile, _config(max_questions=budget))
 
     assert len(plan) == budget
@@ -318,10 +323,11 @@ def test_pass_3_prefers_largest_files_first():
         _file("src/medium.py", "src", size_bytes=500),
     ]
     profile = _profile([_Module("src", 10)], sampled_files=files)
-    # Exactly one file-level slot: architecture baseline+topup + the
-    # single-module Pass-1 baseline for the three per-module categories,
-    # plus one more for Pass 3 to fill with the largest file.
-    plan = build_coverage_plan(profile, _config(max_questions=_WITH_ARCH_TOPUP_SLOTS + 1))
+    # Exactly one file-level slot: the baseline (architecture topics plus
+    # the single-module Pass-1 slot for each other category; three source
+    # files get no extra architecture round, Phase 35 D3), plus one more
+    # for Pass 3 to fill with the largest file.
+    plan = build_coverage_plan(profile, _config(max_questions=_BASELINE_SLOTS + 1))
 
     file_level_items = [i for i in plan if i.target_file is not None]
     assert len(file_level_items) == 1
@@ -552,3 +558,153 @@ def test_other_categories_are_unaffected_when_there_are_no_tests():
     without = build_coverage_plan(_tiny_profile(tests=False), _config(max_questions=_BASELINE_SLOTS))
 
     assert {i.category for i in with_tests} - {i.category for i in without} == {"testing_strategy"}
+
+
+# --- Phase 35 D3 and D5: architecture quota scaled by source size ---
+
+
+def _topic_counts(plan) -> dict[str, int]:
+    return {t: sum(1 for i in plan if i.architecture_topic == t) for t in ARCHITECTURE_TOPICS}
+
+
+def _src_profile(source_files: int, *, test_files: int = 0) -> ProjectProfile:
+    files = [_file(f"src/m{n}.py", "src", size_bytes=1000 + n) for n in range(source_files)]
+    files += [_file(f"tests/test_{n}.py", "tests", size_bytes=300, is_test=True) for n in range(test_files)]
+    modules = [_Module("src", max(source_files, 1))]
+    if test_files:
+        modules.append(_Module("tests", test_files))
+    return _profile(modules, sampled_files=files)
+
+
+def test_one_source_file_gets_only_the_overview_and_pipeline_topics():
+    plan = build_coverage_plan(_src_profile(1), _config(max_questions=30))
+
+    assert _topic_counts(plan) == {
+        "overview": 1, "pipeline": 1, "security": 0, "integration": 0, "concurrency": 0,
+    }
+
+
+def test_a_one_file_repo_with_no_tests_plans_five_questions():
+    profile = _tiny_profile(tests=False)
+
+    for budget in (10, 20, 30):
+        plan = build_coverage_plan(profile, _config(max_questions=budget))
+        assert [(i.category, i.architecture_topic) for i in plan] == [
+            ("architecture", "overview"), ("architecture", "pipeline"),
+            ("implementation_detail", None), ("tech_choice_rationale", None),
+            ("error_handling", None),
+        ]
+
+
+@pytest.mark.parametrize("source_files", [2, 3])
+def test_two_or_three_source_files_get_every_topic_once_and_no_extra_round(source_files):
+    plan = build_coverage_plan(_src_profile(source_files), _config(max_questions=30))
+
+    assert _topic_counts(plan) == {t: 1 for t in ARCHITECTURE_TOPICS}
+
+
+def test_four_source_files_keep_the_extra_architecture_round():
+    plan = build_coverage_plan(_src_profile(4), _config(max_questions=30))
+
+    assert _topic_counts(plan) == {t: 2 for t in ARCHITECTURE_TOPICS}
+
+
+def test_test_files_do_not_count_towards_the_source_file_total():
+    plan = build_coverage_plan(_src_profile(1, test_files=5), _config(max_questions=30))
+
+    assert set(t for t, n in _topic_counts(plan).items() if n) == {"overview", "pipeline"}
+
+
+def test_files_outside_source_modules_do_not_count_towards_the_total():
+    files = [_file("src/only.py", "src")] + [_file(f"docs/d{n}.md", "docs") for n in range(5)]
+    profile = _profile([_Module("src", 1), _Module("docs", 5)], sampled_files=files)
+    plan = build_coverage_plan(profile, _config(max_questions=30))
+
+    assert set(t for t, n in _topic_counts(plan).items() if n) == {"overview", "pipeline"}
+
+
+def test_a_repo_with_no_source_module_counts_every_non_test_file():
+    # Same fallback as source_module_names: an all-docs repo is not "empty".
+    files = [_file(f"docs/d{n}.md", "docs") for n in range(4)]
+    profile = _profile([_Module("docs", 4)], sampled_files=files)
+    plan = build_coverage_plan(profile, _config(max_questions=30))
+
+    assert _topic_counts(plan) == {t: 2 for t in ARCHITECTURE_TOPICS}
+
+
+def test_a_profile_with_no_sampled_files_keeps_the_unscaled_quota():
+    # Nothing to scale by, so behavior is exactly what it was before Phase 35.
+    profile = _profile([_Module("auth", 5), _Module("payments", 3)])
+    plan = build_coverage_plan(profile, _config(max_questions=30))
+
+    assert _topic_counts(plan) == {t: 2 for t in ARCHITECTURE_TOPICS}
+
+
+def test_the_plan_size_decision_is_logged(caplog):
+    with caplog.at_level(logging.INFO, logger="viva.questiongen.planner"):
+        build_coverage_plan(_tiny_profile(tests=False), _config(max_questions=10))
+
+    messages = [r.getMessage() for r in caplog.records if r.name == "viva.questiongen.planner"]
+    assert messages == [
+        "Question plan sized by content: source_files=1 tests=False "
+        "architecture_topics=2 extra_round=False items=5"
+    ]
+
+
+def test_the_log_says_so_when_there_is_no_file_list_to_scale_by(caplog):
+    with caplog.at_level(logging.INFO, logger="viva.questiongen.planner"):
+        build_coverage_plan(_profile([_Module("auth", 5)]), _config(max_questions=10))
+
+    messages = [r.getMessage() for r in caplog.records if r.name == "viva.questiongen.planner"]
+    assert len(messages) == 1
+    assert messages[0].startswith("Question plan sized by content: source_files=unknown tests=True ")
+
+
+def _stored(item, status: str = "answered") -> QARecordRow:
+    return QARecordRow(
+        session_id="s", question_id=item.id, category=item.category,
+        target_module=item.target_module, target_file=item.target_file,
+        architecture_topic=item.architecture_topic, is_followup_of=None,
+        question_text="q", grounding_chunk_ids=[], status=status, answer_text="a",
+        asked_at=None, answered_at=None, eval_status="not_applicable", eval_json=None,
+    )
+
+
+def test_a_fully_asked_one_file_plan_ends_the_session_as_exhausted():
+    # Planner and replenishment agree on what "new" means: once the five
+    # distinct items are asked there is nothing left, so the caller ends the
+    # session as QUESTIONS_EXHAUSTED instead of asking the repo the same thing.
+    profile = _tiny_profile(tests=False)
+    config = _config(max_questions=10)
+    asked = [_stored(i) for i in build_coverage_plan(profile, config)]
+
+    assert compute_replenished_plan(
+        profile, config, current_top_level_count=len(asked), persisted=asked
+    ) is None
+
+
+def test_replenishing_a_session_planned_by_the_old_planner_does_not_crash_or_repeat():
+    # A session started before Phase 35 stored ten items, including a
+    # testing_strategy item and a repeated overview, then is replenished by
+    # the new planner (design doc 40 §40.8). Ids are positional, so the new
+    # plan's ids are all already stored: nothing new, and no exception.
+    profile = _tiny_profile(tests=False)
+    old_plan = [
+        ("architecture", None, None, "overview"), ("architecture", None, None, "pipeline"),
+        ("architecture", None, None, "security"), ("architecture", None, None, "integration"),
+        ("architecture", None, None, "concurrency"),
+        ("implementation_detail", "src", None, None), ("tech_choice_rationale", "src", None, None),
+        ("error_handling", "src", None, None), ("testing_strategy", "src", None, None),
+        ("architecture", None, None, "overview"),
+    ]
+    stored = [
+        _stored(dataclasses.replace(
+            build_coverage_plan(_src_profile(4), _config(max_questions=10))[n],
+            category=cat, target_module=mod, target_file=file, architecture_topic=topic,
+        ))
+        for n, (cat, mod, file, topic) in enumerate(old_plan)
+    ]
+
+    assert compute_replenished_plan(
+        profile, _config(max_questions=10), current_top_level_count=10, persisted=stored
+    ) is None
