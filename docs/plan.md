@@ -1049,6 +1049,20 @@ Each phase is independently testable and produces a working, demoable slice.
   on `throttle4j` (the latter's plan must not change).
 - **Status:** design proposed; not started.
 
+## Phase 36 -- Docs for a 2nd or 3rd-Year B.Tech CSE Reader
+- Design doc: `docs/system-design/41-phase-36-docs-rewrite-design.md`
+  (proposed; its decisions are agreed before any page is written).
+- A new `docs/guide/` (nine pages, one request followed from URL to report),
+  a rewritten README, `design.md` reading order and glossary link, and a
+  workflow-explained `CONTRIBUTING.md`. The 39 design documents, this plan and
+  the changelog are kept as the record. Optional `scripts/check_docs.py` checks
+  relative links and file paths named in the docs, in CI. Docs only.
+- Starts after Phase 35 so the planning page describes the shipped behavior.
+- **Exit criteria:** full suite, `ruff` and `mypy` clean; the docs check passes;
+  a reader at the target level follows the quick start and the end-to-end page
+  unaided.
+- **Status:** design proposed; not started.
+
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against
   the categories/cases no data exists for yet.** The default set in

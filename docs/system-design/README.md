@@ -333,6 +333,10 @@ history of what was tried and rejected along the way.
   "same question" rule, `testing_strategy` only when tests exist, and an
   architecture quota that scales with source size. No new `Config` field.
 
+- **[41-phase-36-docs-rewrite-design.md](41-phase-36-docs-rewrite-design.md)**
+  -- the Phase 36 design (proposed): a reader's guide, `docs/guide/`, and
+  README, `design.md` and `CONTRIBUTING.md` rewrites for a 2nd or 3rd-year
+  B.Tech CSE reader, with the design documents kept as the record. Docs only.
 
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).
