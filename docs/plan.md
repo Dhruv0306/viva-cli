@@ -886,6 +886,7 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests (the HTTP checks run against a real
   in-process app), full suite, `ruff` and `mypy` clean; the `docker` job
   green on GitHub with the smoke steps.
+- **Verified, 2026-10-16:** the smoke steps ran green on GitHub.
 
 ## Phase 26 -- Follow-ups: Token Hardening, Replenishment Stop, Analysis Progress, Citation Integrity
 - Design doc: `docs/system-design/31-phase-26-followups-design.md`.
@@ -901,8 +902,8 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after for each
   item; full suite, `ruff` and `mypy` clean; then the planned full run,
   which is the only check of model wording and of the browser behavior.
-- **Status:** implemented and unit-tested; the full run is the remaining
-  validation.
+- **Verified, 2026-10-17:** the full run (reports for `viva-cli-test-c` and
+  `throttle4j`) was done; its findings became Phase 27.
 
 ## Phase 27 -- Duplicate Questions and Non-Answers
 - Design doc: `docs/system-design/32-phase-27-duplicate-questions-design.md`.
@@ -919,9 +920,10 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after for each
   item; full suite, `ruff` and `mypy` clean; then another real run, which is
   the only check of the embedding layer and of model behavior.
-- **Status:** implemented and unit-tested; another real run, plus
-  `scripts/question_similarity.py` on the `test-c` session, is the remaining
-  validation.
+- **Verified, 2026-10-18:** the second full run (Docker web sessions on
+  `test-c` and `throttle4j`) confirmed it. `scripts/question_similarity.py` on
+  the `test-c` session found no false positives among 91 pairs, so
+  `QUESTION_SIMILARITY_THRESHOLD` stays 0.90 (the margin is thin, 0.013).
 
 ## Phase 28 -- Log, Report and Paraphrase Fixes
 - Design doc: `docs/system-design/33-phase-28-log-and-report-fixes-design.md`.
@@ -936,8 +938,9 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after for each
   item; full suite, `ruff` and `mypy` clean; then another real run, the only
   check of the judge's accuracy.
-- **Status:** implemented and unit-tested; another real run is the remaining
-  validation, in particular of the judge.
+- **Verified, 2026-10-18:** the token is masked in the Docker log, non-answer
+  grading works and the report spreads findings across questions. The judge's
+  behavior was only observable after Phase 30's logging; see Phase 31.
 
 ## Phase 29 -- Skipped-Question Text and Non-Answers in the Report
 - Design doc: `docs/system-design/34-phase-29-skipped-text-and-non-answer-report-design.md`.
@@ -949,7 +952,7 @@ Each phase is independently testable and produces a working, demoable slice.
 - Declined for now: INFO logs for rejected duplicates and judge verdicts, so
   the paraphrase judge's behavior remains unobservable in the log.
 - No new `Config` field.
-- **Status:** implemented and unit-tested; the next real run is the check.
+- **Status:** shipped in v0.6.0. No separate real-run check is recorded here.
 
 ## Phase 30 -- Session Logs and Duplicate Logging
 - Design doc: `docs/system-design/35-phase-30-session-logs-and-duplicate-logging-design.md`.
@@ -964,7 +967,8 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** tests that fail before and pass after; full suite, `ruff`
   and `mypy` clean; then a real run, the only check of the Docker mount and of
   the judge's verdicts.
-- **Status:** implemented and unit-tested; a real run is the remaining validation.
+- **Verified, 2026-10-20:** per-session logs, the `./logs` mount and resume
+  worked in Docker.
 
 ## Phase 31 -- Early Skip and Resume Log
 - Design doc: `docs/system-design/36-phase-31-resume-log-and-early-skip-design.md`.
@@ -978,8 +982,7 @@ Each phase is independently testable and produces a working, demoable slice.
 - No new `Config` field.
 - **Exit criteria:** tests that fail before and pass after; full suite, `ruff`
   and `mypy` clean; then a real run.
-- **Status:** implemented and unit-tested; a real run is the remaining
-  validation.
+- **Status:** shipped in v0.7.0. No separate real-run check is recorded here.
 
 ## Phase 32 -- Grammar Download Failure
 - Design doc: `docs/system-design/37-phase-32-grammar-download-failure-design.md`.
@@ -995,8 +998,9 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** tests that fail before and pass after; full suite, `ruff`
   and `mypy` clean; the `docker` CI job green; then real runs (wiped volume,
   network blocked).
-- **Status:** implemented and unit-tested; a real run (wiped volume, network
-  blocked) and the `docker` CI job are the remaining validation.
+- **Verified, 2026-12-17:** real-run tests 1 to 11 all passed. Patches 0074 to
+  0076 fixed what the first runs found (`download()` returning without
+  fetching, report coverage notes, the 1.29.0 docstring node).
 
 ## Phase 33 -- Grammar Pack 2.x Compatibility
 - Design doc: `docs/system-design/38-phase-33-grammar-pack-2x-compatibility-design.md`.
@@ -1008,8 +1012,8 @@ Each phase is independently testable and produces a working, demoable slice.
 - No new `Config` field.
 - **Exit criteria:** full suite on pack 1.15.8, 1.22.1, 1.29.0 and 2.2.0;
   `ruff` and `mypy` clean; PR #21 CI green after `@dependabot rebase`.
-- **Status:** implemented and unit-tested on four pack versions; PR #21's CI
-  after a Dependabot rebase is the remaining validation.
+- **Verified, 2026-12-18:** PR #21 was merged unchanged and the result was
+  validated on real Docker runs.
 
 ## Phase 34 -- Drop the Grammar Cache Volume
 - Design doc: `docs/system-design/39-phase-34-drop-grammar-cache-volume-design.md`.
@@ -1023,8 +1027,8 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after; full suite,
   `ruff` and `mypy` clean; the `docker` CI job green; a Docker run with the old
   volume still present uses the image's grammars.
-- **Status:** implemented and unit-tested; a Docker run with the old volume
-  still present is the remaining validation.
+- **Verified, 2026-12-18:** validated on real Docker runs. Released in
+  v0.7.0 (2026-12-19).
 
 ## Backlog (not yet scheduled)
 - **Bound the plan by distinct content (candidate from Phase 27's calibration).**
