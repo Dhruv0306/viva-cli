@@ -1107,7 +1107,7 @@ Each phase is independently testable and produces a working, demoable slice.
   clearer failure message, a model warm-up.
 - **Exit criteria:** the cause named with evidence from the machine that failed;
   a decision on each candidate fix.
-- **Status:** design written; findings not yet collected.
+- **Status:** design written; `scripts/diagnose_ollama_host.py` delivered (patch 0095, unit tested); findings not yet collected, waiting for its output from the machine that failed.
 
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against

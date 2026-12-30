@@ -104,9 +104,26 @@ while varying the other.
 
 ## 42.5 Experiment
 
-Run in PowerShell, in the same shell and `.venv` used for `viva`. Everything
-is read-only except stopping loaded models in step 3. Record the output in
-§42.9.
+**Easiest route:** `scripts/diagnose_ollama_host.py` does steps 1, 2 and 4
+below and the model residency part of step 3 in one run, read-only, and prints
+a report to paste into §42.9:
+
+```powershell
+python scripts/diagnose_ollama_host.py                  # warm models, host comparison
+ollama stop <LLM_MODEL>; ollama stop nomic-embed-text   # then, for the cold start:
+python scripts/diagnose_ollama_host.py --repeat 1
+```
+
+For a failing `localhost` the script waits the full `--timeout` per attempt
+(60 s by default, viva's embedding timeout), so three rounds against a stalled
+address take minutes; `--timeout 10 --repeat 2` is quicker. Remove any
+`OLLAMA_HOST` from the shell first (`Remove-Item Env:OLLAMA_HOST`), or the
+process variable hides the `.env` value being tested.
+
+The manual commands below do the same thing and are the reference for what the
+script measures. Run in PowerShell, in the same shell and `.venv` used for
+`viva`. Everything is read-only except stopping loaded models in step 3.
+Record the output in §42.9.
 
 1. **Which layer supplied the host.**
    ```powershell
@@ -179,10 +196,13 @@ the result.
 
 ## 42.7 Deliverables and exit criteria
 
-1. `scripts/diagnose_ollama_host.py`: read-only. Prints the layers from step 1,
-   the resolved addresses and their order, per-address connect times, `/api/ps`
-   residency, and one timed embedding call per address using the `ollama`
-   client. Pure parts (layer detection, formatting) are unit tested.
+1. `scripts/diagnose_ollama_host.py` (patch 0095): read-only. Prints the
+   layers from step 1 (process environment, `.env`, the Windows user and
+   machine scopes, the default, and which one wins), proxy settings, the
+   resolved addresses and their order, per-address connect times, `/api/ps`
+   residency before and after, and timed embedding calls against `localhost`,
+   `127.0.0.1` and `[::1]` through the `ollama` client, rotating the order each
+   round. The pure parts and the local-socket probe are unit tested.
 2. §42.9 filled in with real output from the machine that failed.
 3. A fix design (next part) that picks from §42.6 using §42.9, then the usual
    patches with failing-first tests.

@@ -9,6 +9,16 @@ for general use."
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/diagnose_ollama_host.py`: a read-only report for "viva cannot reach
+  Ollama, or reaches it slowly". It shows where `OLLAMA_HOST` comes from
+  (process environment, `.env`, the Windows user and machine scopes, the
+  default), proxy settings, what the host name resolves to, TCP connect times
+  per address, the models Ollama has loaded, and timed embedding calls against
+  `localhost`, `127.0.0.1` and `[::1]`. Phase 37, see
+  [`docs/system-design/42-phase-37-ollama-host-diagnosis-design.md`](docs/system-design/42-phase-37-ollama-host-diagnosis-design.md).
+
 ## [0.8.0] - 2026-12-30
 
 Phase 35: the question plan is bounded by distinct content, so a tiny repo is no longer planned for questions its code cannot support. See
