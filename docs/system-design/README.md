@@ -338,5 +338,12 @@ history of what was tried and rejected along the way.
   README, `design.md` and `CONTRIBUTING.md` rewrites for a 2nd or 3rd-year
   B.Tech CSE reader, with the design documents kept as the record. Docs only.
 
+- **[42-phase-37-ollama-host-diagnosis-design.md](42-phase-37-ollama-host-diagnosis-design.md)**
+  -- the Phase 37 diagnosis stage: why a wrong or slow Ollama host failed
+  differently at analysis and at indexing, what the code guarantees about where
+  `OLLAMA_HOST` comes from, the competing explanations (including a cold model
+  load that the host change was confounded with), and the experiment that
+  separates them. No fix chosen yet.
+
 See also: `../requirements.md` (functional/non-functional requirements)
 and `../plan.md` (phased build plan).

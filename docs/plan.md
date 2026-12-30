@@ -1088,6 +1088,26 @@ Each phase is independently testable and produces a working, demoable slice.
   unaided.
 - **Status:** design proposed; not started.
 
+## Phase 37 -- Diagnose the Ollama Host Failure
+- Design doc: `docs/system-design/42-phase-37-ollama-host-diagnosis-design.md`.
+- Reported 2026-12-30 (Windows, native CLI): with Ollama answering on
+  `127.0.0.1:11434`, `OLLAMA_HOST=localhost:11434` in `.env` failed at analysis,
+  removing the line failed at indexing with `timed out`, and `127.0.0.1:11434`
+  worked. This is a diagnosis stage first: the code says every stage receives the
+  same host string and the default without the line is `localhost`, so the
+  differing stages need an explanation, and the runs changed the host and the
+  warm state of Ollama together.
+- Plan: the experiment in the design doc (which layer supplied the host, what
+  `localhost` resolves to and who listens, a cold-start control with the host
+  held fixed, then a warm host comparison), a read-only
+  `scripts/diagnose_ollama_host.py`, the findings recorded in the doc, then a fix
+  design choosing from: default to `127.0.0.1`, `viva doctor` showing the host's
+  source and timing a real embedding call, separate connect and read timeouts, a
+  clearer failure message, a model warm-up.
+- **Exit criteria:** the cause named with evidence from the machine that failed;
+  a decision on each candidate fix.
+- **Status:** design written; findings not yet collected.
+
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against
   the categories/cases no data exists for yet.** The default set in

@@ -1,0 +1,201 @@
+# System Design Reference -- Part 42: Phase 37 Diagnose the Ollama Host Failure
+
+> Part of the full system-design reference. See `README.md` in this folder
+> for the complete set of parts. Design for `docs/plan.md` Phase 37. Written
+> against `main` at v0.7.0 plus Phase 35. **Status: diagnosis stage. This
+> document states what is known, what is only suspected, and the experiment
+> that tells them apart. It does not choose a fix; §42.6 lists candidates.**
+> Reported 2026-12-30 on Windows with the native CLI.
+
+## 42.1 What happened
+
+The Ollama server was answering on `127.0.0.1:11434`. The `viva start`
+runs behaved like this, as reported:
+
+| `OLLAMA_HOST` seen by viva | Result |
+|---|---|
+| `localhost:11434` in `.env` | analysis failed |
+| line commented out in `.env` | analysis passed, then `Session setup failed: timed out` during "Indexing for retrieval..." (twice) |
+| `127.0.0.1:11434` in `.env` | every stage worked, and `viva doctor` passed |
+
+Two points about the failure itself, both from the console output:
+
+- The message was `timed out`, not `Failed to connect to Ollama`. The comment
+  in `cli.py`'s `doctor` already records the two shapes: a refused connection
+  becomes a plain `ConnectionError`, a request that gets no answer raises
+  `httpx.ConnectTimeout` or `ReadTimeout`. So the failing request was not
+  refused. It got no answer inside its timeout.
+- `viva list` shows three sessions from that morning as `FAILED` with the repo
+  `(unknown)`, so the setup failures left rows behind (see §42.8).
+
+The question this phase answers, as asked: why did the run fail with
+`localhost`, and why did removing the line from `.env` not pick up the
+`OLLAMA_HOST` environment variable that was set?
+
+## 42.2 What the code guarantees
+
+Read from the source at this commit, not inferred.
+
+1. **Precedence is process environment, then `.env`, then a hard-coded
+   default.** `Config.from_env` calls `load_dotenv(env_file)`, which does not
+   override variables that are already set, and then reads
+   `os.getenv("OLLAMA_HOST", "http://localhost:11434")` (`config.py`).
+2. **Commenting the line out falls back to `localhost`, not to anything the
+   Ollama server is configured with.** Nothing in viva reads Ollama's own
+   settings, the registry, or the tray application's configuration. If no
+   `OLLAMA_HOST` exists in the process environment, the default is the same
+   `localhost` that failed in the first row.
+3. **A bind-all value is rewritten, nothing else is.** `0.0.0.0`, `[::]` and
+   `::` become `localhost` (Phase 22, §27.12). `127.0.0.1`, `localhost` and LAN
+   names are passed through exactly as given.
+4. **Every stage receives the same host string.** `OllamaClient` (analysis,
+   question generation, grading) and `OllamaEmbeddingClient` (indexing,
+   retrieval) are both built as `ollama.Client(host=config.ollama_host,
+   timeout=...)` (`llm_client.py`, `embedding_client.py`), and `viva doctor`
+   uses the same host with a 5 second timeout. The stages cannot differ by the
+   host they use. They differ by timeout (120 s for the LLM client, 60 s for
+   the embedding client, 5 s for `doctor`) and by what each one asks Ollama to
+   do.
+
+Consequence of 4: "analysis passed but indexing failed" with one fixed host
+string is not explained by the host string alone. Something that differs per
+stage has to be part of the answer.
+
+## 42.3 Why an environment variable may not have been used
+
+Prior art: Phase 22 (§27.12) already found that `OLLAMA_HOST` is overloaded.
+For the server it is a bind address; viva reads the same name as a client URL,
+and a real environment variable beats `.env`.
+
+For a variable to reach viva, it must exist in the environment of the process
+that runs `viva`. These are the ways it would not, and none can be ruled in or
+out from the code:
+
+- The shell was opened before the variable was set (`setx` and the Windows
+  environment dialog only affect processes started afterwards).
+- It was set in a different scope than the one the shell reads (user, machine,
+  or only the current shell).
+- The server's own setting lives in the Ollama application and is not an
+  operating system variable at all.
+- It was set to a value that fails the same way, such as a bind-all address,
+  which §27.12 covers.
+
+What can be said from the code: if the variable existed in that shell, viva
+would have used it, and `viva doctor` would have printed it. `doctor` shows the
+resulting host but not which layer supplied it, which is part of why this took
+a manual experiment to find.
+
+## 42.4 Hypotheses
+
+| | Hypothesis | What it predicts |
+|---|---|---|
+| H1 | `localhost` resolves to `::1` first, Ollama listens on IPv4 only, and the IPv6 attempt stalls instead of being refused. | Connecting to `::1:11434` hangs or is slow; `127.0.0.1` is instant. |
+| H2 | A proxy variable (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) applies to `localhost` but not `127.0.0.1`, because `NO_PROXY` lists one name and not the other. | A proxy variable exists; the request to `localhost` goes through it. |
+| H3 | The variable was not in the process environment (§42.3), so the default `localhost` applied and the first two rows tested the same host. | `$env:OLLAMA_HOST` is empty in the shell that ran `viva`. |
+| H4 | **A cold model load, not the host.** The first call to each model must load it. A large LLM can take longer than its 120 s timeout to load; the embedding model can then be slow to load beside it and exceed 60 s. The third row worked because both models were already loaded by the earlier attempts. | `ollama ps` shows the models loaded after the failures; a first embedding call after `ollama stop` takes close to or over 60 s on any host string. |
+| H5 | Something else on the machine (VPN, firewall, hosts file). | None of the above explains it. |
+
+H4 matters most for how the report is read. The three runs changed the host
+**and** the warm state of Ollama at the same time, and warm state alone fits
+the whole table: attempt 1 pays the LLM load, attempt 2 pays the embedding
+load, attempt 3 pays neither. That does not make the host innocent. It means
+the runs cannot separate the two, so the experiment in §42.5 holds one fixed
+while varying the other.
+
+## 42.5 Experiment
+
+Run in PowerShell, in the same shell and `.venv` used for `viva`. Everything
+is read-only except stopping loaded models in step 3. Record the output in
+§42.9.
+
+1. **Which layer supplied the host.**
+   ```powershell
+   $env:OLLAMA_HOST
+   [Environment]::GetEnvironmentVariable("OLLAMA_HOST", "User")
+   [Environment]::GetEnvironmentVariable("OLLAMA_HOST", "Machine")
+   Select-String -Path .env -Pattern "OLLAMA_HOST"
+   $env:HTTP_PROXY; $env:HTTPS_PROXY; $env:ALL_PROXY; $env:NO_PROXY
+   ```
+   Settles H3 and H2.
+2. **What `localhost` means here and who is listening.**
+   ```powershell
+   [System.Net.Dns]::GetHostAddresses("localhost") | ForEach-Object { $_.IPAddressToString }
+   Get-NetTCPConnection -LocalPort 11434 -State Listen | Select-Object LocalAddress, OwningProcess
+   Test-NetConnection -ComputerName 127.0.0.1 -Port 11434
+   Test-NetConnection -ComputerName ::1 -Port 11434
+   ```
+   Settles H1: is `::1` listed first, and does it answer.
+3. **Cold start with the host held fixed.** Use `127.0.0.1`, the host that
+   worked.
+   ```powershell
+   ollama stop <LLM_MODEL>; ollama stop nomic-embed-text   # or restart Ollama
+   Measure-Command { python -c "import ollama; ollama.Client(host='http://127.0.0.1:11434', timeout=300).embed(model='nomic-embed-text', input=['x'])" }
+   ollama ps
+   ```
+   If the first embedding call is near or above 60 seconds on the good host,
+   H4 is the cause of the indexing failure.
+4. **Warm host comparison.** With both models loaded, time the same call
+   against each name, five times each, alternating:
+   ```powershell
+   foreach ($h in "localhost","127.0.0.1","[::1]") {
+     1..5 | ForEach-Object {
+       (Measure-Command { python -c "import ollama; ollama.Client(host='http://${h}:11434', timeout=60).embed(model='nomic-embed-text', input=['x'])" }).TotalSeconds
+     }
+   }
+   ```
+   Using the `ollama` client, not `curl.exe`, keeps viva's own code path
+   (`httpx`) in the measurement.
+
+| Outcome | Conclusion |
+|---|---|
+| Step 3 slow on the good host | H4: the failures were cold starts. The host was incidental. |
+| Step 4: `localhost` and `[::1]` slow or failing, `127.0.0.1` fast | H1 confirmed. |
+| Step 1 shows a proxy that skips only one name | H2 confirmed. |
+| Step 1 shows no variable in the shell | H3 confirmed for that run. |
+| Several hold | Report each; they are not exclusive. |
+
+## 42.6 Candidate fixes
+
+Chosen only after §42.9 is filled in. Listed so the experiment can be judged
+against what it would change.
+
+- **F1. Default to `http://127.0.0.1:11434`** in `config.py` and
+  `.env.example`, if H1 is confirmed. One line each; `localhost` stays valid.
+- **F2. Make `viva doctor` show the source of the host** (process environment,
+  `.env`, or default), warn when a process variable overrides `.env`, and time
+  one real embedding call so a cold start shows up there and not mid-session.
+- **F3. Separate connect and read timeouts.** Pass an `httpx.Timeout` with a
+  short connect timeout (a few seconds) and the current read timeout, so a dead
+  address fails in seconds instead of after 60 or 120. This is standard
+  practice and worthwhile whatever the cause.
+- **F4. Name the host and stage in the failure message.** `Session setup
+  failed: timed out` says neither. It should say which stage, which host and
+  that the request got no answer.
+- **F5. Warm the models** before the first real call, with a generous timeout,
+  if H4 is confirmed.
+
+F2 to F4 are likely to be built regardless of the outcome. F1 and F5 depend on
+the result.
+
+## 42.7 Deliverables and exit criteria
+
+1. `scripts/diagnose_ollama_host.py`: read-only. Prints the layers from step 1,
+   the resolved addresses and their order, per-address connect times, `/api/ps`
+   residency, and one timed embedding call per address using the `ollama`
+   client. Pure parts (layer detection, formatting) are unit tested.
+2. §42.9 filled in with real output from the machine that failed.
+3. A fix design (next part) that picks from §42.6 using §42.9, then the usual
+   patches with failing-first tests.
+
+Exit: the cause (or causes) named with evidence from §42.9, and a decision on
+F1 to F5.
+
+## 42.8 Noticed, not part of this phase
+
+- Failed setup sessions appear in `viva list` with repo `(unknown)` and no
+  commit even when ingest completed. The repo metadata appears to be written
+  late; to be checked in `orchestrator.py` before deciding whether it is a bug.
+
+## 42.9 Findings
+
+_Not yet collected. To be filled from the experiment in §42.5._
