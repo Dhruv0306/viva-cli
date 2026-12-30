@@ -103,6 +103,7 @@ def test_a_variable_only_in_the_user_scope_is_flagged_as_invisible_to_this_shell
 
     assert layers.source == "default"
     assert any("user" in note and "opened before" in note for note in layers.notes)
+    assert any("removed" in note for note in layers.notes)
 
 
 def test_a_machine_scope_variable_is_flagged_the_same_way():
@@ -253,3 +254,51 @@ def test_render_layers_names_the_source_and_every_layer():
     assert "localhost:11434" in text
     assert "(not set)" in text
     assert "effective" in text.lower()
+
+
+# --- --hosts option and the IPv6-first penalty hint ---
+
+
+def test_parse_hosts_option_normalises_each_entry():
+    assert diag.parse_hosts_option("127.0.0.1:11434, localhost") == [
+        "http://127.0.0.1:11434",
+        "http://localhost:11434",
+    ]
+
+
+def test_parse_hosts_option_rejects_an_empty_list():
+    with pytest.raises(ValueError):
+        diag.parse_hosts_option(" , ")
+
+
+def _probe(ok: bool, seconds: float, error: str | None = None):
+    return diag.ProbeResult(ok=ok, seconds=seconds, error=error)
+
+
+def test_penalty_hint_when_ipv6_is_tried_first_and_fails_before_ipv4_answers():
+    hint = diag.ipv6_first_penalty_hint(
+        [("::1", _probe(False, 2.04, "refused")), ("127.0.0.1", _probe(True, 0.01))]
+    )
+
+    assert hint is not None
+    assert "::1" in hint and "2.0" in hint and "127.0.0.1" in hint
+
+
+def test_no_penalty_hint_when_ipv6_answers():
+    hint = diag.ipv6_first_penalty_hint(
+        [("::1", _probe(True, 0.01)), ("127.0.0.1", _probe(True, 0.01))]
+    )
+
+    assert hint is None
+
+
+def test_no_penalty_hint_when_ipv4_is_first():
+    assert diag.ipv6_first_penalty_hint([("127.0.0.1", _probe(True, 0.01))]) is None
+
+
+def test_no_penalty_hint_when_ipv6_fails_but_nothing_answers():
+    hint = diag.ipv6_first_penalty_hint(
+        [("::1", _probe(False, 2.0, "refused")), ("127.0.0.1", _probe(False, 0.0, "refused"))]
+    )
+
+    assert hint is None

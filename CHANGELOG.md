@@ -16,7 +16,10 @@ for general use."
   (process environment, `.env`, the Windows user and machine scopes, the
   default), proxy settings, what the host name resolves to, TCP connect times
   per address, the models Ollama has loaded, and timed embedding calls against
-  `localhost`, `127.0.0.1` and `[::1]`. Phase 37, see
+  `localhost`, `127.0.0.1` and `[::1]`. It warns when a name tries IPv6 first
+  and pays for a failed attempt before IPv4 answers, accepts `--hosts` to time
+  specific hosts, and `--llm` to time one LLM call before the embedding calls
+  (imitating analysis then indexing). Phase 37, see
   [`docs/system-design/42-phase-37-ollama-host-diagnosis-design.md`](docs/system-design/42-phase-37-ollama-host-diagnosis-design.md).
 
 ## [0.8.0] - 2026-12-30

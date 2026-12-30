@@ -7,6 +7,13 @@ Phase 37 (docs/system-design/42-phase-37-ollama-host-diagnosis-design.md
     python scripts/diagnose_ollama_host.py
     python scripts/diagnose_ollama_host.py --timeout 10 --repeat 2
     python scripts/diagnose_ollama_host.py --skip-embed
+    python scripts/diagnose_ollama_host.py --llm --hosts 127.0.0.1:11434 \\
+        --repeat 1 --timeout 180
+
+The last form imitates a session's first two stages on a host that works: one
+LLM call (analysis), then an embedding call (indexing), from a cold start if
+the models were stopped first. It shows whether the model loads and the
+switch between the two models, not the host, can exceed viva's timeouts.
 
 It changes nothing. It reports, in order:
 
@@ -134,8 +141,9 @@ def resolve_host_layers(
             if value is not None:
                 notes.append(
                     f"OLLAMA_HOST is set at the {scope} scope ({value!r}) but "
-                    "not in this shell's environment: the shell was probably "
-                    "opened before it was set"
+                    "not in this shell's environment: the shell was opened "
+                    "before it was set, or the variable was removed from this "
+                    "shell"
                 )
 
     effective = _normalize_ollama_host(chosen)
@@ -197,6 +205,14 @@ def candidate_hosts(configured: str) -> list[str]:
     return urls
 
 
+def parse_hosts_option(value: str) -> list[str]:
+    """`--hosts a,b` as normalised URLs, in the order given."""
+    urls = [split_host(item).url for item in value.split(",") if item.strip()]
+    if not urls:
+        raise ValueError("--hosts needs at least one host")
+    return list(dict.fromkeys(urls))
+
+
 def classify_failure(error: BaseException) -> str:
     # `timed out` and `refused` are different failures with different causes
     # (docs/system-design/42-... §42.1): one means nothing answered, the other
@@ -244,6 +260,30 @@ def connect_probe(family: int, sockaddr: tuple, timeout: float) -> ProbeResult:
     return ProbeResult(True, time.perf_counter() - started, None)
 
 
+def ipv6_first_penalty_hint(
+    results: list[tuple[str, ProbeResult]],
+) -> str | None:
+    """`results` is one probe per resolved address, in resolution order. When
+    the first is IPv6 and failed, and an IPv4 address then answered, every new
+    connection to that name pays the failed attempt's time first. (On Windows
+    a refused connection takes about two seconds to be reported.)"""
+    if len(results) < 2:
+        return None
+    first_address, first = results[0]
+    if ":" not in first_address or first.ok:
+        return None
+    for address, probe in results[1:]:
+        if probe.ok and ":" not in address:
+            return (
+                f"hint: this name tries {first_address} first; it failed "
+                f"({first.error}) after {first.seconds:.1f}s and only then "
+                f"{address} answered, so each new connection to the name "
+                f"costs about {first.seconds:.1f}s extra. Using {address} "
+                "directly avoids it."
+            )
+    return None
+
+
 def _mask_credentials(url: str) -> str:
     return re.sub(r"//[^/@]*@", "//***@", url)
 
@@ -262,6 +302,13 @@ def _models_loaded(url: str) -> str:
     if not models:
         return "none loaded"
     return ", ".join(m.get("name", "?") for m in models)
+
+
+def _setting(name: str, env_file: Path) -> str | None:
+    value = os.environ.get(name)
+    if not value and env_file.is_file():
+        value = dotenv_values(env_file).get(name)
+    return _clean(value)
 
 
 def _say(text: str = "") -> None:
@@ -337,6 +384,30 @@ def _report_connects(
             slowest = max(r.seconds for r in results if not r.ok)
             line += f"; failed {len(results) - len(good)}x: {', '.join(failures)} (up to {slowest:.3f}s)"
         _say(line)
+    first_probes = []
+    for family, sockaddr in resolved:
+        first_probes.append((sockaddr[0], connect_probe(family, sockaddr, timeout)))
+    hint = ipv6_first_penalty_hint(first_probes)
+    if hint:
+        _say(f"  {hint}")
+
+
+def _report_llm(url: str, model: str, timeout: float) -> None:
+    _section(f"5b. One LLM call ({model}, timeout {timeout:g}s, {url})")
+    client = ollama.Client(host=url, timeout=timeout)
+    started = time.perf_counter()
+    try:
+        client.chat(
+            model=model,
+            messages=[{"role": "user", "content": "Reply with the single word ok."}],
+            options={"num_predict": 8},
+        )
+    except Exception as exc:  # noqa: BLE001 - classify and keep going
+        elapsed = time.perf_counter() - started
+        _say(f"  FAILED after {elapsed:.3f}s: {classify_failure(exc)}")
+    else:
+        _say(f"  ok in {time.perf_counter() - started:.3f}s")
+    _say(f"  loaded now: {_models_loaded(url)}")
 
 
 def _report_embeddings(
@@ -377,6 +448,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repeat", type=int, default=3, help="calls per address or host")
     parser.add_argument("--model", default=None, help="embedding model (default: EMBEDDING_MODEL or nomic-embed-text)")
     parser.add_argument("--skip-embed", action="store_true", help="skip step 6")
+    parser.add_argument("--hosts", default=None,
+                        help="comma-separated hosts to time in steps 5b and 6 "
+                        "instead of the default comparison (e.g. 127.0.0.1:11434)")
+    parser.add_argument("--llm", action="store_true",
+                        help="also time one small LLM call (step 5b) before the "
+                        "embedding calls, to imitate analysis then indexing")
+    parser.add_argument("--llm-model", default=None,
+                        help="LLM for --llm (default: LLM_MODEL from the environment or .env)")
     args = parser.parse_args(argv)
 
     layers = _report_layers(args.env_file)
@@ -390,21 +469,26 @@ def main(argv: list[str] | None = None) -> int:
     resolved = _report_resolution(parts)
     _report_connects(parts, resolved, min(args.timeout, 10.0), args.repeat)
 
-    urls = candidate_hosts(layers.effective)
+    try:
+        urls = parse_hosts_option(args.hosts) if args.hosts else candidate_hosts(layers.effective)
+    except ValueError as exc:
+        _say(f"cannot read --hosts: {exc}")
+        return 1
     _section("5. Models Ollama has loaded now")
     _say(f"  before: {_models_loaded(urls[0])}")
+
+    if args.llm:
+        llm_model = args.llm_model or _setting("LLM_MODEL", args.env_file)
+        if llm_model:
+            _report_llm(urls[0], llm_model, args.timeout)
+        else:
+            _say("\n(step 5b skipped: no LLM_MODEL in the environment or .env, pass --llm-model)")
 
     if args.skip_embed:
         _say("\n(step 6 skipped)")
         return 0
 
-    model = args.model
-    if model is None:
-        model = (
-            os.environ.get("EMBEDDING_MODEL")
-            or (dotenv_values(args.env_file).get("EMBEDDING_MODEL") if args.env_file.is_file() else None)
-            or DEFAULT_EMBEDDING_MODEL
-        )
+    model = args.model or _setting("EMBEDDING_MODEL", args.env_file) or DEFAULT_EMBEDDING_MODEL
     _report_embeddings(urls, model, args.timeout, args.repeat)
     _say()
     _say(f"  after: {_models_loaded(urls[0])}")
