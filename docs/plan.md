@@ -1047,7 +1047,26 @@ Each phase is independently testable and produces a working, demoable slice.
 - **Exit criteria:** unit tests that fail before and pass after, for each
   cause; full suite, `ruff` and `mypy` clean; then a real run on `test-c` and
   on `throttle4j` (the latter's plan must not change).
-- **Status:** implemented in patches 0087 to 0091 (2026-12-19); unit-tested. The real runs on `viva-cli-test-c` and `throttle4j` are the remaining validation, then release v0.8.0.
+- **Status:** implemented in patches 0087 to 0091 (2026-12-19) and unit-tested.
+- **Verified, 2026-12-30** (real runs, 5-minute sessions, native CLI):
+  - `viva-cli-test-c`, session `04fab6559e05`: the plan line read
+    `source_files=1 tests=False architecture_topics=2 extra_round=False`, with
+    2 items planned and 5 after replenishment. The stored rows were `overview`,
+    `pipeline`, `implementation_detail`, `tech_choice_rationale` and
+    `error_handling`: no `testing_strategy` and no file-level row. The most
+    similar pair of asked questions scored 0.821 cosine against the 0.90
+    threshold. Status COMPLETE, 4 asked, 2 skipped as duplicates.
+  - `throttle4j`, session `73c900791024`: `source_files=13 tests=True
+    architecture_topics=5 extra_round=True`, so the plan shape is unchanged. The
+    plan grew by replenishment from 2 to 38 items over the session; 15 questions
+    were asked and 20 skipped as duplicates.
+  - The edge and regression checks (resume of an older session, a longer
+    session, a no-tests repo with several files, a mid-sized repo) and the Docker
+    path passed.
+  - Noticed, not part of this phase: the plan-size line is logged on every
+    replenishment round (13 lines in the `throttle4j` session), and two pairs of
+    near-identical questions were asked early in that session (questions 1 and 2,
+    14 and 15), which is Phase 27 and 31 territory.
 - **Patches:** 0087 refactor (shared identity, no behavior change), 0088 D1,
   0089 D2, 0090 D3 plus the plan-size log line, 0091 docs and changelog. Then
   the real runs, then release **v0.8.0** (minor bump for a planning behavior
