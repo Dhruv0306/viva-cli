@@ -9,6 +9,8 @@ for general use."
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-30
+
 Phase 35: the question plan is bounded by distinct content, so a tiny repo is no longer planned for questions its code cannot support. See
 [`docs/system-design/40-phase-35-bounded-question-plan-design.md`](docs/system-design/40-phase-35-bounded-question-plan-design.md).
 

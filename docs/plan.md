@@ -1067,6 +1067,7 @@ Each phase is independently testable and produces a working, demoable slice.
     replenishment round (13 lines in the `throttle4j` session), and two pairs of
     near-identical questions were asked early in that session (questions 1 and 2,
     14 and 15), which is Phase 27 and 31 territory.
+- **Released** in v0.8.0 (2026-12-30).
 - **Patches:** 0087 refactor (shared identity, no behavior change), 0088 D1,
   0089 D2, 0090 D3 plus the plan-size log line, 0091 docs and changelog. Then
   the real runs, then release **v0.8.0** (minor bump for a planning behavior
