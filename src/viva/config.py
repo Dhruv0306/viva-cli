@@ -67,6 +67,41 @@ def _normalize_ollama_host(value: str) -> str:
     return f"{match.group('scheme') or ''}127.0.0.1{match.group('rest')}"
 
 
+_SCHEME = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*)://")
+
+
+def parse_ollama_host(value: str) -> tuple[str, str, int]:
+    """(scheme, host, port) the way the `ollama` client reads a host string: no
+    scheme means http, no port means 11434 (443 for https), a path is ignored
+    and an IPv6 address is written in brackets. The host is lower-cased."""
+    value = value.strip()
+    if not value:
+        raise ValueError("empty host")
+    match = _SCHEME.match(value)
+    scheme = match.group("scheme").lower() if match else "http"
+    rest = value[match.end():] if match else value
+    netloc = rest.split("/", 1)[0]
+    default_port = 443 if scheme == "https" else 11434
+    if netloc.startswith("["):
+        host, _, tail = netloc[1:].partition("]")
+        port = int(tail[1:]) if tail.startswith(":") and tail[1:] else default_port
+    elif netloc.count(":") == 1:
+        host, _, port_text = netloc.partition(":")
+        port = int(port_text) if port_text else default_port
+    else:
+        host, port = netloc, default_port
+    return scheme, host.lower(), port
+
+
+def _same_host(a: str, b: str) -> bool:
+    """True when two OLLAMA_HOST strings name the same scheme, host and port,
+    however they are spelled. `localhost` and `127.0.0.1` stay different."""
+    try:
+        return parse_ollama_host(a) == parse_ollama_host(b)
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class OllamaHostSource:
     """Which layer supplied OLLAMA_HOST (Phase 37, docs/system-design/42-
@@ -99,6 +134,10 @@ def ollama_host_source(
         return OllamaHostSource("process environment")
     if value == dotenv_value:
         return OllamaHostSource(".env")
+    if _same_host(value, dotenv_value):
+        # One host written two ways, e.g. `cp .env.example .env` next to a
+        # Windows variable: the environment still wins, but nothing is lost.
+        return OllamaHostSource("process environment")
     return OllamaHostSource("process environment", ignored_dotenv=dotenv_value)
 
 

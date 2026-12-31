@@ -1,6 +1,12 @@
 import pytest
 
-from viva.config import Config, ConfigError, OllamaHostSource, ollama_host_source
+from viva.config import (
+    Config,
+    ConfigError,
+    OllamaHostSource,
+    ollama_host_source,
+    parse_ollama_host,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -503,3 +509,63 @@ def test_ollama_host_source_reports_an_ignored_dotenv_value(tmp_path):
 
 def test_ollama_host_source_without_an_env_file_argument_ignores_dotenv():
     assert ollama_host_source({"OLLAMA_HOST": "x:1"}, env_file=None).source == "process environment"
+
+
+# --- the same host written two ways is not an override (found in a real run) ---
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("localhost:11434", ("http", "localhost", 11434)),
+        ("http://127.0.0.1:11434", ("http", "127.0.0.1", 11434)),
+        ("127.0.0.1", ("http", "127.0.0.1", 11434)),
+        ("HTTP://LocalHost:11434/", ("http", "localhost", 11434)),
+        ("[::1]:11434", ("http", "::1", 11434)),
+        ("https://ollama.example.com", ("https", "ollama.example.com", 443)),
+        ("http://host.docker.internal:11434/api", ("http", "host.docker.internal", 11434)),
+    ],
+)
+def test_parse_ollama_host(value, expected):
+    assert parse_ollama_host(value) == expected
+
+
+def test_parse_ollama_host_rejects_an_empty_value():
+    with pytest.raises(ValueError):
+        parse_ollama_host("  ")
+
+
+def test_the_same_host_spelled_differently_is_not_reported_as_ignored(tmp_path):
+    # `cp .env.example .env` gives http://127.0.0.1:11434 while the Windows
+    # variable holds 127.0.0.1:11434: one host, written two ways.
+    env_file = _write_env(tmp_path, "OLLAMA_HOST=http://127.0.0.1:11434\n")
+
+    result = ollama_host_source({"OLLAMA_HOST": "127.0.0.1:11434"}, env_file=env_file)
+
+    assert result == OllamaHostSource(source="process environment", ignored_dotenv=None)
+
+
+def test_case_and_a_trailing_slash_do_not_make_a_host_different(tmp_path):
+    env_file = _write_env(tmp_path, "OLLAMA_HOST=HTTP://LocalHost:11434/\n")
+
+    result = ollama_host_source({"OLLAMA_HOST": "localhost"}, env_file=env_file)
+
+    assert result.ignored_dotenv is None
+
+
+def test_localhost_and_127_0_0_1_are_still_different_hosts(tmp_path):
+    # They are the same machine but not the same name, and the name is what
+    # cost two seconds in Phase 37, so an override between them is reported.
+    env_file = _write_env(tmp_path, "OLLAMA_HOST=http://localhost:11434\n")
+
+    result = ollama_host_source({"OLLAMA_HOST": "127.0.0.1:11434"}, env_file=env_file)
+
+    assert result.ignored_dotenv == "http://localhost:11434"
+
+
+def test_an_unparseable_dotenv_value_is_reported_as_ignored(tmp_path):
+    env_file = _write_env(tmp_path, "OLLAMA_HOST=\n")
+
+    result = ollama_host_source({"OLLAMA_HOST": "127.0.0.1:11434"}, env_file=env_file)
+
+    assert result.ignored_dotenv == ""

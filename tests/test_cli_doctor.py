@@ -223,3 +223,19 @@ def test_doctor_warns_when_the_environment_overrides_a_different_dotenv_value(
     assert "the .env value 'http://localhost:11434' is ignored" in out
     assert "Windows user or machine variable" in out
     assert result.exit_code == 0  # a warning, not a failure
+
+
+def test_doctor_does_not_warn_when_env_and_dotenv_name_the_same_host(monkeypatch, mocker, tmp_path):
+    _env(monkeypatch)
+    (tmp_path / ".env").write_text("OLLAMA_HOST=http://127.0.0.1:11434\n")
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11434")
+    monkeypatch.chdir(tmp_path)
+    mocker.patch(
+        "viva.cli.ollama.Client",
+        return_value=SimpleNamespace(list=lambda: _fake_list_response("gemma4:e4b", "nomic-embed-text")),
+    )
+
+    result = runner.invoke(app, ["doctor"])
+
+    assert "OLLAMA_HOST is 127.0.0.1:11434 (process environment)" in " ".join(result.stdout.split())
+    assert "ignored" not in result.stdout

@@ -50,12 +50,9 @@ import ollama
 from dotenv import dotenv_values
 
 from viva.config import DEFAULT_OLLAMA_HOST as DEFAULT_HOST
-from viva.config import _normalize_ollama_host
+from viva.config import _normalize_ollama_host, parse_ollama_host
 
-DEFAULT_PORT = 11434
 DEFAULT_EMBEDDING_MODEL = "nomic-embed-text"
-
-_SCHEME = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*)://")
 
 
 @dataclass(frozen=True)
@@ -71,25 +68,9 @@ class HostParts:
 
 
 def split_host(value: str) -> HostParts:
-    """Read a host string the way the `ollama` client does: no scheme means
-    http, no port means 11434 (443 for https), a path is ignored, and an IPv6
-    address is written in brackets."""
-    value = value.strip()
-    if not value:
-        raise ValueError("empty host")
-    match = _SCHEME.match(value)
-    scheme = match.group("scheme") if match else "http"
-    rest = value[match.end():] if match else value
-    netloc = rest.split("/", 1)[0]
-    default_port = 443 if scheme == "https" else DEFAULT_PORT
-    if netloc.startswith("["):
-        host, _, tail = netloc[1:].partition("]")
-        port = int(tail[1:]) if tail.startswith(":") and tail[1:] else default_port
-    elif netloc.count(":") == 1:
-        host, _, port_text = netloc.partition(":")
-        port = int(port_text) if port_text else default_port
-    else:
-        host, port = netloc, default_port
+    """Read a host string the way viva and the `ollama` client do (one reader,
+    `viva.config.parse_ollama_host`)."""
+    scheme, host, port = parse_ollama_host(value)
     return HostParts(scheme=scheme, host=host, port=port)
 
 
