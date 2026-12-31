@@ -1107,7 +1107,12 @@ Each phase is independently testable and produces a working, demoable slice.
   clearer failure message, a model warm-up.
 - **Exit criteria:** the cause named with evidence from the machine that failed;
   a decision on each candidate fix.
-- **Status:** design written; `scripts/diagnose_ollama_host.py` delivered (patch 0095, unit tested); findings not yet collected, waiting for its output from the machine that failed.
+- **Status:** round 1 of findings recorded (design doc 42 §42.9): `localhost` is
+  tried as `::1` first and costs about 2.03 s per new connection on the failing
+  machine; no proxy; Windows user and machine variables exist that viva cannot
+  see from an older shell; the embedding model's cold load is about 4 to 7 s. The
+  original `timed out` is not yet explained, so the model-switch run and a failed
+  session's log are still to collect (§42.10). Provisional fix decisions in §42.11.
 
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against

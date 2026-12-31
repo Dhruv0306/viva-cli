@@ -2,9 +2,9 @@
 
 > Part of the full system-design reference. See `README.md` in this folder
 > for the complete set of parts. Design for `docs/plan.md` Phase 37. Written
-> against `main` at v0.7.0 plus Phase 35. **Status: diagnosis stage. This
-> document states what is known, what is only suspected, and the experiment
-> that tells them apart. It does not choose a fix; §42.6 lists candidates.**
+> against `main` at v0.8.0. **Status: diagnosis stage, first round of
+> findings recorded (§42.9). The host's cost is measured and the cause of the
+> original `timed out` is not; §42.10 says what is still to collect.**
 > Reported 2026-12-30 on Windows with the native CLI.
 
 ## 42.1 What happened
@@ -216,6 +216,83 @@ F1 to F5.
   commit even when ingest completed. The repo metadata appears to be written
   late; to be checked in `orchestrator.py` before deciding whether it is a bug.
 
-## 42.9 Findings
+## 42.9 Findings, round 1 (2026-12-30)
 
-_Not yet collected. To be filled from the experiment in §42.5._
+Collected with `scripts/diagnose_ollama_host.py` on the machine that failed:
+Ollama on `127.0.0.1:11434`, `.env` holding `OLLAMA_HOST=http://localhost:11434`,
+and the process variable removed from the shell first.
+
+| Step | Result |
+|---|---|
+| Layers | process environment: not set. `.env`: `http://localhost:11434`. Windows user scope: `127.0.0.1:11434`. Windows machine scope: `127.0.0.1:11434`. Effective for viva: `http://localhost:11434`, from `.env`. |
+| Proxies | none found |
+| `localhost` resolves to | `::1` first, then `127.0.0.1` |
+| TCP connect | `::1`: refused after about 2.03 s every time (three samples; the script reports the slowest per run, 2.036 s and 2.029 s). `127.0.0.1`: 0.000 to 0.011 s. |
+| Embedding call, models already loaded | `localhost`: 2.057 s. `127.0.0.1`: 0.026 to 0.027 s. `[::1]`: failed after 2.02 to 2.04 s (three samples). |
+| Embedding call, models stopped first | first call to `localhost`: 6.402 s, and 8.701 s in the earlier run. The following call to `127.0.0.1`: 0.056 s. |
+
+### How each hypothesis stands
+
+- **H1, partly.** The IPv6 attempt does not stall: it is refused, because
+  nothing listens on `::1`. The weaker form holds and is measured: `localhost`
+  is tried as `::1` first, which Windows reports as refused after about 2.03 s,
+  so every new connection to that name pays about 2 s before IPv4 answers. The
+  two warm calls differ by 2.03 s, which is the refused-connection time.
+- **H2, refuted.** No proxy is configured.
+- **H3, a mechanism is confirmed, the timing is not.** An operating-system
+  variable exists at both the user and machine scope with the value
+  `127.0.0.1:11434`. viva reads only the process environment (§42.2), and a
+  process sees a Windows-scope variable only if it started after the variable
+  was set. For an editor, usually the whole application has to be restarted, not
+  just a new terminal tab. If the shell that ran the failing sessions was
+  started earlier, the line commented out in `.env` meant the default
+  `http://localhost:11434`, the same host string as the first row. Then the
+  first two rows tested the same host, and the host cannot be why they differed.
+  What the data cannot say is when the Windows-scope variable was created, so
+  whether that shell lacked it is an inference, not an observation.
+- **H4, refuted for the embedding model alone.** Loading `nomic-embed-text`
+  cold took about 4.4 to 6.7 s once the 2.03 s of host delay is subtracted, a
+  tenth of the 60 s limit. Not tested: the LLM's cold load, and the switch
+  between the LLM and the embedding model when both compete for memory.
+- **H5, nothing points to it.**
+
+### What this explains and what it does not
+
+Explained: a fixed cost of about 2.03 s on each new connection to `localhost`
+on this machine, and why `.env` having no `OLLAMA_HOST` did not use the Windows
+variable (viva has no way to see it).
+
+Not explained: the `timed out` itself. No measurement here timed out. A 2 s
+host delay cannot by itself exhaust a 60 s embedding timeout or a 120 s LLM
+timeout, so the original failures need another cause, and the cold LLM load or
+the model switch is the one candidate still open.
+
+## 42.10 Still to collect
+
+1. **The model-switch run**, host held fixed on the one that works, from a cold
+   start. It imitates analysis then indexing:
+   ```powershell
+   ollama stop <LLM_MODEL>; ollama stop nomic-embed-text
+   python scripts/diagnose_ollama_host.py --llm --hosts 127.0.0.1:11434 --repeat 1 --timeout 180
+   ```
+   If the LLM call or the embedding call that follows it takes close to or over
+   its timeout (120 s and 60 s in viva), the failures were load time.
+2. **The log of a failed session.** Session `840704c61e8e` (or `ec37aa7194af`,
+   `cb80b3196f47`) in `logs/`, around the failure. It names the exception
+   (`ConnectTimeout` or `ReadTimeout`) and the time between the "Indexing" line
+   and the failure, which says which timeout fired.
+   ```powershell
+   Select-String -Path "logs\*840704c61e8e*.log" -Pattern "timed out|Traceback|Error" -Context 3,6
+   ```
+
+## 42.11 Provisional decisions on the candidate fixes
+
+Taken from §42.9, to be confirmed against §42.10.
+
+| Fix | Decision | Why |
+|---|---|---|
+| F1 default `http://127.0.0.1:11434` | yes | Removes a measured 2.03 s per connection; Ollama binds IPv4 by default; `localhost` stays accepted. |
+| F2 `doctor` shows the host's source and times an embedding call | yes | Which layer won was the open question of this phase, and `doctor` could not say. |
+| F3 separate connect and read timeouts | yes | A dead or refused address should fail in seconds. Good practice whatever the cause. |
+| F4 failure message names stage and host | yes | `Session setup failed: timed out` carried no information. |
+| F5 warm the models first | undecided | Depends on §42.10 item 1. |
