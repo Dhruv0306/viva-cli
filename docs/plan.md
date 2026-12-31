@@ -1121,7 +1121,8 @@ Each phase is independently testable and produces a working, demoable slice.
   42 §42.12. The first real run (2026-12-31) passed the refused-host, unreachable-host
   and normal-session checks and found two defects in the fixes, a false `doctor`
   override warning and tracebacks on the console, repaired in patches 0104 and
-  0105 (§42.13). Release v0.8.1 remains.
+  0105 (§42.13).
+- **Released** in v0.8.1 (2026-12-31).
 
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against
