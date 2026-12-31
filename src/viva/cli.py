@@ -27,7 +27,7 @@ from rich.table import Table
 from viva import __version__
 from viva.analyzer import analyze_repo
 from viva.cleanup import run_cleanup
-from viva.config import Config, ConfigError
+from viva.config import Config, ConfigError, ollama_host_source
 from viva.embedding_client import OllamaEmbeddingClient
 from viva.indexer import index_repo
 from viva.indexer.store import VectorStore
@@ -790,6 +790,20 @@ def doctor() -> None:
         f"[green]\u2713[/green] Configuration loaded "
         f"(LLM_MODEL={config.llm_model}, EMBEDDING_MODEL={config.embedding_model})"
     )
+    # Phase 37 (docs/system-design/42-phase-37-ollama-host-diagnosis-design.md
+    # §42.11): which layer wins is invisible otherwise, and a `.env` line that
+    # a Windows user or machine variable overrides looks exactly like a `.env`
+    # line that does nothing.
+    host_source = ollama_host_source(os.environ)
+    host_origin = "built-in default" if host_source.source == "default" else host_source.source
+    console.print(f"[green]\u2713[/green] OLLAMA_HOST is {config.ollama_host} ({host_origin})")
+    if host_source.ignored_dotenv is not None:
+        console.print(
+            f"[yellow]![/yellow] the .env value {host_source.ignored_dotenv!r} is "
+            "ignored: OLLAMA_HOST is also set in the environment of this process "
+            "(for example a Windows user or machine variable, or $env:OLLAMA_HOST), "
+            "and the environment wins."
+        )
 
     all_ok = True
 

@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 
 class ConfigError(RuntimeError):
@@ -63,6 +65,41 @@ def _normalize_ollama_host(value: str) -> str:
     if match is None:
         return value
     return f"{match.group('scheme') or ''}127.0.0.1{match.group('rest')}"
+
+
+@dataclass(frozen=True)
+class OllamaHostSource:
+    """Which layer supplied OLLAMA_HOST (Phase 37, docs/system-design/42-
+    phase-37-ollama-host-diagnosis-design.md §42.11, F2)."""
+
+    source: str  # "default", "process environment" or ".env"
+    ignored_dotenv: str | None = None  # a differing .env value the environment overrides
+
+
+def ollama_host_source(
+    environ: Mapping[str, str], env_file: str | None = ".env"
+) -> OllamaHostSource:
+    """Say where the host viva uses came from.
+
+    Precedence is the process environment, then `.env`, then the default,
+    because `load_dotenv` does not override a variable that is already set.
+    `environ` is normally `os.environ` read after `Config.load()`, by which
+    time python-dotenv has copied the `.env` value into it, so equal values
+    mean "`.env`". A Windows user or machine variable only reaches a process
+    started after it was set, which is exactly how a `.env` line can seem to
+    be ignored (§42.9).
+    """
+    dotenv_value = None
+    if env_file and Path(env_file).is_file():
+        dotenv_value = dotenv_values(env_file).get("OLLAMA_HOST")
+    value = environ.get("OLLAMA_HOST")
+    if value is None:
+        return OllamaHostSource("default" if dotenv_value is None else ".env")
+    if dotenv_value is None:
+        return OllamaHostSource("process environment")
+    if value == dotenv_value:
+        return OllamaHostSource(".env")
+    return OllamaHostSource("process environment", ignored_dotenv=dotenv_value)
 
 
 def _get_positive_int(name: str, default: str) -> int:

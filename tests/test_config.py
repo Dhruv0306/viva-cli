@@ -1,6 +1,6 @@
 import pytest
 
-from viva.config import Config, ConfigError
+from viva.config import Config, ConfigError, OllamaHostSource, ollama_host_source
 
 
 @pytest.fixture(autouse=True)
@@ -450,3 +450,56 @@ def test_other_ollama_hosts_pass_through_unchanged(monkeypatch, raw):
     monkeypatch.setenv("LLM_MODEL", "qwen2.5-coder:7b")
     monkeypatch.setenv("OLLAMA_HOST", raw)
     assert Config.load(env_file=None).ollama_host == raw
+
+
+# --- ollama_host_source: which layer supplied OLLAMA_HOST (Phase 37, F2) ---
+
+
+def _write_env(tmp_path, text):
+    path = tmp_path / ".env"
+    path.write_text(text)
+    return str(path)
+
+
+def test_ollama_host_source_is_the_default_when_nothing_sets_it(tmp_path):
+    result = ollama_host_source({}, env_file=str(tmp_path / "missing.env"))
+
+    assert result == OllamaHostSource(source="default", ignored_dotenv=None)
+
+
+def test_ollama_host_source_is_the_process_environment_when_dotenv_is_silent(tmp_path):
+    env_file = _write_env(tmp_path, "LLM_MODEL=x\n")
+
+    result = ollama_host_source({"OLLAMA_HOST": "127.0.0.1:11434"}, env_file=env_file)
+
+    assert result == OllamaHostSource(source="process environment", ignored_dotenv=None)
+
+
+def test_ollama_host_source_is_dotenv_when_the_environment_has_not_loaded_it_yet(tmp_path):
+    env_file = _write_env(tmp_path, "OLLAMA_HOST=http://192.168.1.5:11434\n")
+
+    assert ollama_host_source({}, env_file=env_file).source == ".env"
+
+
+def test_ollama_host_source_is_dotenv_when_both_hold_the_same_value(tmp_path):
+    # After Config.load() python-dotenv has copied the .env value into the
+    # environment, so equal values are what a .env-only setup looks like.
+    env_file = _write_env(tmp_path, "OLLAMA_HOST=http://192.168.1.5:11434\n")
+
+    result = ollama_host_source({"OLLAMA_HOST": "http://192.168.1.5:11434"}, env_file=env_file)
+
+    assert result == OllamaHostSource(source=".env", ignored_dotenv=None)
+
+
+def test_ollama_host_source_reports_an_ignored_dotenv_value(tmp_path):
+    env_file = _write_env(tmp_path, "OLLAMA_HOST=http://localhost:11434\n")
+
+    result = ollama_host_source({"OLLAMA_HOST": "127.0.0.1:11434"}, env_file=env_file)
+
+    assert result == OllamaHostSource(
+        source="process environment", ignored_dotenv="http://localhost:11434"
+    )
+
+
+def test_ollama_host_source_without_an_env_file_argument_ignores_dotenv():
+    assert ollama_host_source({"OLLAMA_HOST": "x:1"}, env_file=None).source == "process environment"
