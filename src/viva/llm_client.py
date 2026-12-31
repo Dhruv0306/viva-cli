@@ -25,10 +25,10 @@ import logging
 import time
 from dataclasses import dataclass
 
-import ollama
 from pydantic import BaseModel, ValidationError
 
 from viva.citations import normalize_citation
+from viva.ollama_http import OllamaHttp
 from viva.schemas import ClassificationResult, EvaluationFeedback
 
 logger = logging.getLogger(__name__)
@@ -389,7 +389,7 @@ class OllamaClient(LLMClient):
         # classify_answer/generate_feedback call on commodity 7B-14B
         # hardware; callers that need something different (e.g. a slower
         # box, a much bigger model) can override it.
-        self._client = ollama.Client(host=host, timeout=timeout)
+        self._client = OllamaHttp(host, timeout)
 
     def classify_answer(
         self, question: str, ground_truth_context: str, user_answer: str
