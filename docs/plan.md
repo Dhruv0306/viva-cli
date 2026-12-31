@@ -1118,7 +1118,10 @@ Each phase is independently testable and produces a working, demoable slice.
   failures; no warm-up.
 - **Implemented** in patches 0099 to 0102 (F4a, F3 with F4b, F1, F2), unit-tested,
   with the failure tests shown failing first. Implementation notes in design doc
-  42 §42.12. The real-run check and release v0.8.1 remain.
+  42 §42.12. The first real run (2026-12-31) passed the refused-host, unreachable-host
+  and normal-session checks and found two defects in the fixes, a false `doctor`
+  override warning and tracebacks on the console, repaired in patches 0104 and
+  0105 (§42.13). Release v0.8.1 remains.
 
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against

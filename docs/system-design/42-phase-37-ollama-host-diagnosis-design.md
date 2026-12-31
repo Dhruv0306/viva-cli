@@ -379,3 +379,35 @@ log as well as on the console.
    during"` finds the logged line with a traceback.
 5. A normal session on `viva-cli-test-c` still completes, and `viva doctor`
    passes.
+
+## 42.13 Found in the first real run of the fixes (2026-12-31)
+
+Run on the machine that failed, from the pushed branch, with the checks listed
+in §42.12.
+
+| Check | Result |
+|---|---|
+| `viva doctor`, `.env` copied from `.env.example`, Windows variable present | printed the host and its source, **and a false warning** (below) |
+| Refused host `http://127.0.0.1:9` | failed in 4.4 s: `Session setup failed during analysis: Could not connect to Ollama at http://127.0.0.1:9 (a chat request with model 'gemma4:e4b')`. **The traceback printed on the console**, twice (below). |
+| Host that never answers `http://10.255.255.1:11434` | failed in 13.3 s of which 10 s was the connect timeout: `Ollama at ... did not accept a connection within 10s (a chat request ...)`; same traceback noise |
+| Normal session on `viva-cli-test-c` | completed; 4 questions asked; plan line `source_files=1 ... items=2`, then 5 after replenishment |
+
+Two defects in the fixes themselves, both repaired in follow-up patches:
+
+- **A false override warning.** `.env` held `http://127.0.0.1:11434` and the
+  Windows variable held `127.0.0.1:11434`, and `doctor` said the `.env` value was
+  ignored. `ollama_host_source` compared strings. It now compares scheme, host
+  and port after parsing (`parse_ollama_host`, now the one reader of host strings,
+  also used by the diagnostic script), so a missing scheme or port, case and a
+  trailing slash are not differences. `localhost` against `127.0.0.1` still is,
+  because the name is what cost two seconds.
+- **Tracebacks on the console.** The failure was logged with `logger.exception`
+  and the console handler printed the whole traceback, with its chained cause,
+  above the one-line message. A record carrying `TRACEBACK_FILE_ONLY` now keeps
+  its traceback in the log files only, through a console formatter that formats a
+  copy of the record; only the setup failure sets it, so no other traceback
+  changes.
+
+Both were missed by the unit tests because the tests asserted what the code
+logged and compared, not what a terminal showed for realistic inputs. The real
+run is what found them.

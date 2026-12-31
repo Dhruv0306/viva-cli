@@ -26,6 +26,12 @@ Phase 37: a failed session now leaves evidence, Ollama failures say what failed,
   the model and saying whether the connection or the answer timed out.
   Read timeouts are unchanged.
 
+- `viva doctor` no longer reports `.env` as ignored when the environment names
+  the same host in another spelling (`http://127.0.0.1:11434` against
+  `127.0.0.1:11434`); hosts are compared by scheme, host and port.
+- A setup failure's traceback goes to the session log file only; the console
+  shows one line, not a hundred.
+
 ### Changed
 
 - The default `OLLAMA_HOST`, and the target of a bind-all value (`0.0.0.0`,
