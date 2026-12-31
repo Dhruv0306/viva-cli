@@ -330,3 +330,52 @@ no new behavior in planning or evaluation.
 
 Patches, each with a test that fails first: F4a (log the failure), F3 with F4b
 (timeouts and explained errors), F1 (default host), F2 (`doctor`).
+
+## 42.12 Implementation notes
+
+What was built, so the document matches the code.
+
+- **F4a, logging the failure** (`orchestrator.py`). The handler in `start()` now
+  reads the stage from the session status, which the pipeline sets on entering
+  each stage and which `set_failed` is about to overwrite, then calls
+  `logger.exception("Session %s setup failed during %s after %.1fs", ...)`. The
+  console and web message is `Session setup failed during <stage>: <message>`.
+  The stored `error_message` is `<message> (during <stage>)`, without the
+  prefix, because resuming a failed session already wraps it as "failed before
+  completing setup: <stored text>". Stage words: cloning and sampling, analysis,
+  indexing, planning.
+- **F3 and F4b, the clients** (`ollama_http.py`). `OllamaHttp` builds the one
+  `ollama.Client` and is what `OllamaClient` and `OllamaEmbeddingClient` hold as
+  `_client`. Connect timeout `min(read timeout, 10 s)`; `None` still means no
+  timeout. It raises `OllamaCallError` (a `RuntimeError`, original exception as
+  `__cause__`) for a connect timeout, a read timeout and a refused connection;
+  other errors, such as an HTTP "model not found", pass through unchanged. The
+  read-timeout message points to `scripts/diagnose_ollama_host.py`.
+- **F1, the default** (`config.py`). `DEFAULT_OLLAMA_HOST =
+  "http://127.0.0.1:11434"`. A bind-all value is rewritten to `127.0.0.1`, which
+  supersedes the rewrite to `localhost` described in §27.12. An explicit
+  `localhost` passes through. The diagnostic script reads the same constant.
+- **F2, `doctor`** (`cli.py`, `config.ollama_host_source`). A pure function over
+  an environment mapping and the `.env` file; equal values count as `.env`
+  because python-dotenv has already copied the `.env` value into the environment
+  by then. The override warning is not a failure.
+
+### Still true after this phase
+
+The original `timed out` is not explained and cannot be. What changed is that the
+next one will name its stage, host, call and which timeout fired, in the session
+log as well as on the console.
+
+### Check on a real run
+
+1. `viva doctor` with the variable set in the shell and a different `.env` value
+   shows the warning; with neither shows `(built-in default)`.
+2. A refused host: `$env:OLLAMA_HOST = "http://127.0.0.1:9"` then `viva start`
+   on a small repo. Expect `Session setup failed during analysis: Could not
+   connect to Ollama at http://127.0.0.1:9 (a chat request with model ...)`.
+3. A host that never answers: `$env:OLLAMA_HOST = "http://10.255.255.1:11434"`.
+   Expect failure after about 10 s with "did not accept a connection within 10s".
+4. In both failures, `Select-String -Path logs\*<id>*.log -Pattern "setup failed
+   during"` finds the logged line with a traceback.
+5. A normal session on `viva-cli-test-c` still completes, and `viva doctor`
+   passes.

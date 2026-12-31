@@ -1115,7 +1115,10 @@ Each phase is independently testable and produces a working, demoable slice.
   far under the limits. The original `timed out` is not determined, because the
   failure was never logged. Fix decided: F1 default `127.0.0.1`, F2 `doctor`
   shows the host's source, F3 separate connect timeout, F4 log and explain
-  failures; no warm-up. Patches 0099 to 0102, then release v0.8.1.
+  failures; no warm-up.
+- **Implemented** in patches 0099 to 0102 (F4a, F3 with F4b, F1, F2), unit-tested,
+  with the failure tests shown failing first. Implementation notes in design doc
+  42 §42.12. The real-run check and release v0.8.1 remain.
 
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against
