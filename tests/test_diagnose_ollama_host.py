@@ -72,7 +72,7 @@ def test_url_brackets_an_ipv6_host():
 def test_the_default_applies_when_no_layer_sets_the_host():
     layers = diag.resolve_host_layers(process=None, dotenv=None, user=None, machine=None)
 
-    assert layers.effective == "http://localhost:11434"
+    assert layers.effective == "http://127.0.0.1:11434"
     assert layers.source == "default"
     assert layers.notes == []
 
@@ -127,8 +127,8 @@ def test_a_bind_all_host_is_shown_as_viva_rewrites_it():
         process="0.0.0.0:11434", dotenv=None, user=None, machine=None
     )
 
-    assert layers.effective == "localhost:11434"
-    assert any("0.0.0.0" in note and "localhost" in note for note in layers.notes)
+    assert layers.effective == "127.0.0.1:11434"
+    assert any("0.0.0.0" in note and "127.0.0.1" in note for note in layers.notes)
 
 
 def test_blank_values_count_as_unset():

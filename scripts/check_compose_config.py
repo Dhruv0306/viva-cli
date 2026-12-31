@@ -6,9 +6,10 @@ misconfigured. Phase 24 (docs/system-design/29-phase-24-docker-ci-job-
 design.md).
 
 The CI job runs this with the project's `.env` copied from
-`.env.example` and `OLLAMA_HOST=http://localhost:11434` set in the shell,
-which is the exact situation that broke Phase 22's first container run
-(§27.10). The input is never echoed: `docker compose config` prints
+`.env.example` (which sets `OLLAMA_HOST=http://127.0.0.1:11434`) and
+`OLLAMA_HOST=http://localhost:11434` set in the shell, which is the exact
+situation that broke Phase 22's first container run (§27.10), with both
+spellings of the native host. The input is never echoed: `docker compose config` prints
 GITHUB_TOKEN in plain text, and so would any message that quoted it.
 """
 from __future__ import annotations

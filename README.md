@@ -94,9 +94,9 @@ docker compose logs viva
 box on Docker Desktop (Mac/Windows) and on native Linux
 (`docker-compose.yml`'s `extra_hosts` makes that name resolve there too,
 where it otherwise wouldn't). The `OLLAMA_HOST` in your `.env` is
-ignored by Docker on purpose -- that value (`http://localhost:11434` in
+ignored by Docker on purpose -- that value (`http://127.0.0.1:11434` in
 `.env.example`) is for the native install, and inside a container
-`localhost` is the container itself. If your Ollama listens somewhere
+`127.0.0.1` is the container itself. If your Ollama listens somewhere
 else, set `DOCKER_OLLAMA_HOST` in `.env` before running
 `docker compose up`. Your host's Ollama must accept connections from the
 Docker network, not only from `127.0.0.1` (Ollama's own `OLLAMA_HOST`

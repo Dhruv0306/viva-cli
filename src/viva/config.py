@@ -35,9 +35,17 @@ class ConfigError(RuntimeError):
 # the *server*, where it means "listen on every interface". viva reads the
 # same variable name as the *client* URL, and connecting to 0.0.0.0 works on
 # Linux/macOS (treated as localhost) but fails on Windows. A bind-all host
-# is therefore rewritten to localhost; anything else is left exactly as
+# is therefore rewritten to 127.0.0.1; anything else is left exactly as
 # given. See docs/system-design/27-phase-22-container-resumption-and-
 # planning-split-design.md §27.12.
+#
+# 127.0.0.1 and not `localhost` (Phase 37, docs/system-design/42-phase-37-
+# ollama-host-diagnosis-design.md §42.9): `localhost` resolves to ::1 first on
+# Windows, nothing listens there, and every new connection to the name paid
+# about two seconds for the refusal before IPv4 answered. Ollama binds IPv4 by
+# default, so the address is the safer default. `localhost` still works when
+# written explicitly.
+DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 _BIND_ALL_HOST = re.compile(
     r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*://)?"
     r"(?P<host>0\.0\.0\.0|\[::\])"
@@ -47,14 +55,14 @@ _BIND_ALL_HOST = re.compile(
 
 def _normalize_ollama_host(value: str) -> str:
     """Return `value` with a bind-all host (0.0.0.0, [::], or a bare ::)
-    replaced by localhost, keeping any scheme, port and path."""
+    replaced by 127.0.0.1, keeping any scheme, port and path."""
     value = value.strip()
     if value == "::":
-        return "localhost"
+        return "127.0.0.1"
     match = _BIND_ALL_HOST.match(value)
     if match is None:
         return value
-    return f"{match.group('scheme') or ''}localhost{match.group('rest')}"
+    return f"{match.group('scheme') or ''}127.0.0.1{match.group('rest')}"
 
 
 def _get_positive_int(name: str, default: str) -> int:
@@ -269,7 +277,7 @@ class Config:
 
         embedding_model = os.getenv("EMBEDDING_MODEL", "nomic-embed-text").strip()
         ollama_host = _normalize_ollama_host(
-            os.getenv("OLLAMA_HOST", "http://localhost:11434")
+            os.getenv("OLLAMA_HOST", DEFAULT_OLLAMA_HOST)
         )
 
         temperature_raw = os.getenv("TEMPERATURE", "0.3")

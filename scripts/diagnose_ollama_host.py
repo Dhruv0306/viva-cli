@@ -49,9 +49,9 @@ import httpx
 import ollama
 from dotenv import dotenv_values
 
+from viva.config import DEFAULT_OLLAMA_HOST as DEFAULT_HOST
 from viva.config import _normalize_ollama_host
 
-DEFAULT_HOST = "http://localhost:11434"
 DEFAULT_PORT = 11434
 DEFAULT_EMBEDDING_MODEL = "nomic-embed-text"
 

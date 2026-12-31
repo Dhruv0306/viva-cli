@@ -48,7 +48,7 @@ def test_defaults_applied(monkeypatch):
     monkeypatch.setenv("LLM_MODEL", "qwen2.5-coder:7b")
     config = Config.load(env_file=None)
     assert config.embedding_model == "nomic-embed-text"
-    assert config.ollama_host == "http://localhost:11434"
+    assert config.ollama_host == "http://127.0.0.1:11434"
     assert config.temperature == 0.3
     assert config.viva_duration_minutes == 30
     assert config.max_questions == 15  # Phase 13: 30 // 2, not a flat constant -- see below
@@ -411,22 +411,24 @@ def test_voice_silence_timeout_accepts_a_custom_value(monkeypatch):
 # design.md §27.12: OLLAMA_HOST is Ollama's *server bind* setting (docs say
 # to set it to 0.0.0.0) but viva reads the same name as the *client* URL,
 # and Windows cannot connect to 0.0.0.0. A bind-all host is rewritten to
-# localhost; every other value must pass through untouched.
+# 127.0.0.1 (Phase 37: not `localhost`, which Windows tries as ::1 first and
+# pays about two seconds for on every new connection); every other value must
+# pass through untouched.
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("0.0.0.0", "localhost"),
-        ("0.0.0.0:11434", "localhost:11434"),
-        ("http://0.0.0.0:11434", "http://localhost:11434"),
-        ("https://0.0.0.0:8443/api", "https://localhost:8443/api"),
-        ("[::]:11434", "localhost:11434"),
-        ("http://[::]:11434", "http://localhost:11434"),
-        ("::", "localhost"),
-        ("  0.0.0.0  ", "localhost"),
+        ("0.0.0.0", "127.0.0.1"),
+        ("0.0.0.0:11434", "127.0.0.1:11434"),
+        ("http://0.0.0.0:11434", "http://127.0.0.1:11434"),
+        ("https://0.0.0.0:8443/api", "https://127.0.0.1:8443/api"),
+        ("[::]:11434", "127.0.0.1:11434"),
+        ("http://[::]:11434", "http://127.0.0.1:11434"),
+        ("::", "127.0.0.1"),
+        ("  0.0.0.0  ", "127.0.0.1"),
     ],
 )
-def test_bind_all_ollama_host_becomes_localhost(monkeypatch, raw, expected):
+def test_bind_all_ollama_host_becomes_loopback(monkeypatch, raw, expected):
     monkeypatch.setenv("LLM_MODEL", "qwen2.5-coder:7b")
     monkeypatch.setenv("OLLAMA_HOST", raw)
     assert Config.load(env_file=None).ollama_host == expected
