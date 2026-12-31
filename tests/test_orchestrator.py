@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -414,6 +415,73 @@ def test_start_marks_session_failed_on_pipeline_error(tmp_path, monkeypatch):
     record = store.get_session(session_id)
     assert record.status == "FAILED"
     assert "clone exploded" in record.error_message
+
+
+@pytest.mark.parametrize(
+    ("patched", "stage_words"),
+    [
+        ("ingest_repo", "cloning and sampling"),
+        ("analyze_repo", "analysis"),
+        ("index_repo", "indexing"),
+    ],
+)
+def test_setup_failure_is_logged_with_stage_elapsed_time_and_traceback(
+    tmp_path, monkeypatch, caplog, patched, stage_words
+):
+    # Phase 37 (docs/system-design/42-phase-37-ollama-host-diagnosis-design.md
+    # §42.10): a setup failure used to be stored and printed but never logged,
+    # so a failed session left no exception type, stage or elapsed time.
+    config = _config(tmp_path)
+    _patch_pipeline(monkeypatch)
+
+    def boom(*a, **kw):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(orchestrator_module, patched, boom)
+    ui = FakeSessionUI(answers=[])
+    orch, store = _make_orchestrator(tmp_path, config, ui)
+
+    with caplog.at_level(logging.ERROR, logger="viva.orchestrator"):
+        with pytest.raises(TimeoutError):
+            orch.start("https://github.com/owner/repo")
+
+    session_id = store.list_sessions()[0].session_id
+    records = [r for r in caplog.records if r.name == "viva.orchestrator" and r.levelno == logging.ERROR]
+    assert len(records) == 1
+    message = records[0].getMessage()
+    assert session_id in message
+    assert stage_words in message
+    assert re.search(r"after \d+\.\ds\b", message)
+    assert records[0].exc_info is not None
+    assert records[0].exc_info[0] is TimeoutError
+
+
+@pytest.mark.parametrize(
+    ("patched", "stage_words"),
+    [("analyze_repo", "analysis"), ("index_repo", "indexing")],
+)
+def test_setup_failure_message_names_the_stage_everywhere_it_is_shown(
+    tmp_path, monkeypatch, patched, stage_words
+):
+    config = _config(tmp_path)
+    _patch_pipeline(monkeypatch)
+
+    def boom(*a, **kw):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(orchestrator_module, patched, boom)
+    ui = FakeSessionUI(answers=[])
+    orch, store = _make_orchestrator(tmp_path, config, ui)
+
+    with pytest.raises(TimeoutError):
+        orch.start("https://github.com/owner/repo")
+
+    shown = [e[1] for e in ui.events if e[0] == "error"]
+    assert shown == [f"Session setup failed during {stage_words}: timed out"]
+    # Stored without the "Session setup failed" prefix, because resuming a
+    # failed session wraps it: "failed before completing setup: <stored>".
+    stored = store.get_session(store.list_sessions()[0].session_id).error_message
+    assert stored == f"timed out (during {stage_words})"
 
 
 def test_ungrounded_item_is_skipped_not_asked(tmp_path, monkeypatch):
