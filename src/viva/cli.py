@@ -11,6 +11,7 @@ stubs of `start`.
 """
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import json
 import os
@@ -46,7 +47,11 @@ from viva.phase0_demo import run_demo
 from viva.profile import ProjectProfile
 from viva.questiongen import generate_all
 from viva.report import ReportBuilder, load_analysis_notes, render_json, render_markdown
-from viva.session_logging import current_session_id, install_session_logging
+from viva.session_logging import (
+    TRACEBACK_FILE_ONLY,
+    current_session_id,
+    install_session_logging,
+)
 from viva.session_ui import RichSessionUI
 from viva.storage import SessionStore
 from viva.voice_io import LocalVoiceIO, VoiceDependencyError, setup_models
@@ -71,6 +76,20 @@ _LOG_RETENTION_DAYS = 3
 _NOISY_LOGGER_NAMES = ("httpx", "httpcore", "viva.questiongen.retrieval", "viva.duplicates")
 
 
+class _ConsoleFormatter(logging.Formatter):
+    """The console's formatter: a record marked `TRACEBACK_FILE_ONLY` prints
+    its message and nothing more; every other record, traceback included,
+    prints as before. Works on a copy, so the file handlers, which format the
+    same record, still see the traceback (Phase 37)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        if getattr(record, TRACEBACK_FILE_ONLY, False) and (record.exc_info or record.exc_text):
+            record = copy.copy(record)
+            record.exc_info = None
+            record.exc_text = None
+        return super().format(record)
+
+
 def _configure_logging() -> None:
     # No logging configuration existed anywhere in this codebase before
     # Phase 13 -- every logger.info()/logger.debug() call (e.g. orchestrator
@@ -81,6 +100,11 @@ def _configure_logging() -> None:
     # actually decide and why" turned out to be a real diagnosability gap
     # in practice, not a hypothetical one.
     logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT)
+    # The console handler basicConfig just created, and only it: a FileHandler
+    # is a StreamHandler subclass, and pytest's capture handlers are too.
+    for handler in logging.getLogger().handlers:
+        if type(handler) is logging.StreamHandler:
+            handler.setFormatter(_ConsoleFormatter(_LOG_FORMAT))
 
     # Phase 17 (docs/plan.md, docs/system-design/19-panel-review-
     # findings-2026-09.md's logging-hygiene follow-up): the line above

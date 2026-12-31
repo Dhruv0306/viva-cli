@@ -23,6 +23,7 @@ from viva.orchestrator import (
     SessionNotResumableError,
 )
 from viva.questiongen.models import GeneratedQuestion, QuestionPlanItem
+from viva.session_logging import TRACEBACK_FILE_ONLY
 from viva.storage import SessionStore
 from viva.storage.session_store import ANSWERED
 
@@ -454,6 +455,8 @@ def test_setup_failure_is_logged_with_stage_elapsed_time_and_traceback(
     assert re.search(r"after \d+\.\ds\b", message)
     assert records[0].exc_info is not None
     assert records[0].exc_info[0] is TimeoutError
+    # The traceback is for the session file; the console gets the one line.
+    assert getattr(records[0], TRACEBACK_FILE_ONLY, False) is True
 
 
 @pytest.mark.parametrize(

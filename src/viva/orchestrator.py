@@ -31,7 +31,7 @@ from viva.ingest import ingest_repo
 from viva.ingest.clone import CloneError, validate_repo_url
 from viva.llm_client import LLMClient, OllamaClient
 from viva.planning import compute_replenished_plan, rank_pending_items
-from viva.session_logging import session_log_context
+from viva.session_logging import TRACEBACK_FILE_ONLY, session_log_context
 from viva.similarity import find_lexical_duplicate
 from viva.profile import ProjectProfile
 from viva.questiongen import build_coverage_plan, generate_question
@@ -240,6 +240,7 @@ class Orchestrator:
                 logger.exception(
                     "Session %s setup failed during %s after %.1fs",
                     session_id, stage, time.monotonic() - started_at,
+                    extra={TRACEBACK_FILE_ONLY: True},
                 )
                 self.store.set_failed(session_id, f"{exc} (during {stage})")
                 self.ui.error(f"Session setup failed during {stage}: {exc}")

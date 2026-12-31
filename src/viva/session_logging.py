@@ -32,6 +32,13 @@ _current_session: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 LOG_SUFFIX = ".log"
 
+# A log record carrying this attribute (`extra={TRACEBACK_FILE_ONLY: True}`)
+# keeps its traceback in the log files but not on the console, where a
+# failure is already shown as one line (Phase 37, docs/system-design/42-
+# phase-37-ollama-host-diagnosis-design.md §42.12). cli.py's console formatter
+# reads it.
+TRACEBACK_FILE_ONLY = "viva_traceback_file_only"
+
 
 def current_session_id() -> str | None:
     return _current_session.get()

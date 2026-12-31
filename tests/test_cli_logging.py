@@ -29,13 +29,16 @@ closes that gap.
 from __future__ import annotations
 
 import datetime as dt
+import io
 import logging
 import os
+import sys
 
 from typer.testing import CliRunner
 
 import viva.cli
 from viva.cli import app
+from viva.session_logging import TRACEBACK_FILE_ONLY, session_log_context
 
 runner = CliRunner()
 
@@ -176,3 +179,87 @@ def test_recent_log_files_are_kept(monkeypatch, tmp_path):
     runner.invoke(app, ["cleanup"])
 
     assert recent.exists()
+
+
+# --- Phase 37: a setup failure's traceback goes to the session file, not the console ---
+
+
+def _record(*, file_only: bool) -> logging.LogRecord:
+    try:
+        raise TimeoutError("timed out")
+    except TimeoutError:
+        exc_info = sys.exc_info()
+    record = logging.LogRecord(
+        "viva.orchestrator", logging.ERROR, __file__, 1,
+        "Session x setup failed during indexing after 1.0s", None, exc_info,
+    )
+    if file_only:
+        setattr(record, TRACEBACK_FILE_ONLY, True)
+    return record
+
+
+def test_console_formatter_omits_a_file_only_traceback():
+    text = viva.cli._ConsoleFormatter(viva.cli._LOG_FORMAT).format(_record(file_only=True))
+
+    assert "Session x setup failed during indexing after 1.0s" in text
+    assert "Traceback" not in text and "TimeoutError" not in text
+
+
+def test_console_formatter_keeps_every_other_traceback():
+    text = viva.cli._ConsoleFormatter(viva.cli._LOG_FORMAT).format(_record(file_only=False))
+
+    assert "Traceback" in text and "TimeoutError: timed out" in text
+
+
+def test_console_formatter_leaves_the_record_intact_for_other_handlers():
+    record = _record(file_only=True)
+
+    viva.cli._ConsoleFormatter(viva.cli._LOG_FORMAT).format(record)
+    file_text = logging.Formatter(viva.cli._LOG_FORMAT).format(record)
+
+    assert "Traceback" in file_text and "TimeoutError: timed out" in file_text
+
+
+def test_configure_logging_gives_the_console_handler_that_formatter(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    console = logging.StreamHandler(io.StringIO())
+    file_handler = logging.FileHandler(tmp_path / "other.log")
+    root = logging.getLogger()
+    root.addHandler(console)
+    root.addHandler(file_handler)
+    try:
+        viva.cli._configure_logging()
+    finally:
+        root.removeHandler(console)
+        root.removeHandler(file_handler)
+        file_handler.close()
+
+    assert isinstance(console.formatter, viva.cli._ConsoleFormatter)
+    assert not isinstance(file_handler.formatter, viva.cli._ConsoleFormatter)
+
+
+def test_a_flagged_traceback_reaches_the_session_file_but_not_the_console(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    stream = io.StringIO()
+    console = logging.StreamHandler(stream)
+    root = logging.getLogger()
+    root.addHandler(console)
+    try:
+        viva.cli._configure_logging()
+        with session_log_context("sess1"):
+            try:
+                raise TimeoutError("timed out")
+            except TimeoutError:
+                logging.getLogger("viva.orchestrator").exception(
+                    "Session sess1 setup failed during indexing after 1.0s",
+                    extra={TRACEBACK_FILE_ONLY: True},
+                )
+    finally:
+        root.removeHandler(console)
+
+    shown = stream.getvalue()
+    assert "setup failed during indexing" in shown
+    assert "Traceback" not in shown
+    [session_file] = list((tmp_path / "logs").glob("*_session_sess1.log"))
+    saved = session_file.read_text(encoding="utf-8")
+    assert "Traceback" in saved and "TimeoutError: timed out" in saved
