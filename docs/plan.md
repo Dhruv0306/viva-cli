@@ -1122,9 +1122,24 @@ Each phase is independently testable and produces a working, demoable slice.
   and normal-session checks and found two defects in the fixes, a false `doctor`
   override warning and tracebacks on the console, repaired in patches 0104 and
   0105 (§42.13).
-- **Released** in v0.8.1 (2026-12-31).
+- **Released** in v0.8.1 (2027-01-01).
 
 ## Backlog (not yet scheduled)
+- **Small things noticed in real runs, none blocking** (candidates for one
+  `polish/` patch each, found during Phases 35 and 37):
+  - A setup failure prints its message twice on the console: once from the
+    orchestrator (`Session setup failed during <stage>: ...`) and once from the
+    CLI (`Session failed: ...`). Predates Phase 37.
+  - The plan-size line (`Question plan sized by content: ...`) is logged on every
+    replenishment round, 13 times in one `throttle4j` session. Log it for the
+    initial plan only, or at DEBUG for replenishment.
+  - A failed setup session shows repo `(unknown)` and no commit in `viva list`
+    even when ingest had completed, so the repo metadata seems to be written late.
+    To be checked in `orchestrator.py` before deciding whether it is a bug
+    (design doc 42 §42.8).
+  - Near-identical questions asked early in a session (`throttle4j`, questions 1
+    and 2, and 14 and 15): the duplicate checks only start to skip after the third
+    question (Phase 31). Phase 27 and 31 territory.
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against
   the categories/cases no data exists for yet.** The default set in
   Patch B (docs/system-design/22-phase-16-grading-integrity-
