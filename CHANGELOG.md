@@ -9,6 +9,43 @@ for general use."
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-31
+
+Phase 37: a failed session now leaves evidence, Ollama failures say what failed, and the default host no longer costs two seconds per connection on Windows. See
+[`docs/system-design/42-phase-37-ollama-host-diagnosis-design.md`](docs/system-design/42-phase-37-ollama-host-diagnosis-design.md).
+
+### Fixed
+
+- A failed `viva start` stored and printed `str(exc)` and never logged it, so a
+  failed session left only the text "timed out". The failure is now logged with
+  its traceback, the stage it happened in (cloning and sampling, analysis,
+  indexing or planning) and the seconds since the session was created, and the
+  message reads `Session setup failed during <stage>: <message>`.
+- Both Ollama clients used one number for every wait, so an address nothing
+  answered on took the full read timeout (60 s embeddings, 120 s LLM) to fail,
+  and the error was the bare `httpx` text. There is now a separate 10 s connect
+  timeout, and a failure raises `OllamaCallError` naming the host, the call and
+  the model and saying whether the connection or the answer timed out.
+  Read timeouts are unchanged.
+- `viva doctor` no longer reports `.env` as ignored when the environment names
+  the same host in another spelling (`http://127.0.0.1:11434` against
+  `127.0.0.1:11434`); hosts are compared by scheme, host and port.
+- A setup failure's traceback goes to the session log file only; the console
+  shows one line, not a hundred.
+
+### Changed
+
+- The default `OLLAMA_HOST`, and the target of a bind-all value (`0.0.0.0`,
+  `[::]`), is `http://127.0.0.1:11434` instead of `localhost`. On Windows
+  `localhost` is tried as `::1` first, which was measured at about 2.03 s per
+  new connection before IPv4 answered. An explicit `localhost` still works.
+  `.env.example` and the README follow.
+- `viva doctor` prints where `OLLAMA_HOST` came from (built-in default, process
+  environment or `.env`), and warns, without failing, when the environment
+  overrides a different `.env` value. A Windows user or machine variable only
+  reaches a terminal opened after it was set, which made a `.env` line look
+  ignored.
+
 ### Added
 
 - `scripts/diagnose_ollama_host.py`: a read-only report for "viva cannot reach

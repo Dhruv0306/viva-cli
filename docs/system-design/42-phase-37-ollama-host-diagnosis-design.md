@@ -2,9 +2,10 @@
 
 > Part of the full system-design reference. See `README.md` in this folder
 > for the complete set of parts. Design for `docs/plan.md` Phase 37. Written
-> against `main` at v0.8.0. **Status: diagnosis stage, first round of
-> findings recorded (§42.9). The host's cost is measured and the cause of the
-> original `timed out` is not; §42.10 says what is still to collect.**
+> against `main` at v0.8.0. **Status: diagnosis closed (§42.9, §42.10). The
+> host's cost is measured; the cause of the original `timed out` is not
+> determined, because the failure was never logged. The fix is aimed at both
+> (§42.11).**
 > Reported 2026-12-30 on Windows with the native CLI.
 
 ## 42.1 What happened
@@ -267,32 +268,146 @@ host delay cannot by itself exhaust a 60 s embedding timeout or a 120 s LLM
 timeout, so the original failures need another cause, and the cold LLM load or
 the model switch is the one candidate still open.
 
-## 42.10 Still to collect
+## 42.10 Findings, round 2 (2026-12-30)
 
-1. **The model-switch run**, host held fixed on the one that works, from a cold
-   start. It imitates analysis then indexing:
-   ```powershell
-   ollama stop <LLM_MODEL>; ollama stop nomic-embed-text
-   python scripts/diagnose_ollama_host.py --llm --hosts 127.0.0.1:11434 --repeat 1 --timeout 180
-   ```
-   If the LLM call or the embedding call that follows it takes close to or over
-   its timeout (120 s and 60 s in viva), the failures were load time.
-2. **The log of a failed session.** Session `840704c61e8e` (or `ec37aa7194af`,
-   `cb80b3196f47`) in `logs/`, around the failure. It names the exception
-   (`ConnectTimeout` or `ReadTimeout`) and the time between the "Indexing" line
-   and the failure, which says which timeout fired.
-   ```powershell
-   Select-String -Path "logs\*840704c61e8e*.log" -Pattern "timed out|Traceback|Error" -Context 3,6
-   ```
+**The model-switch run**, from a cold start with the host held on `127.0.0.1`.
+A fresh shell had the process variable `127.0.0.1:11434`, so `.env` was ignored
+as designed.
 
-## 42.11 Provisional decisions on the candidate fixes
-
-Taken from §42.9, to be confirmed against §42.10.
-
-| Fix | Decision | Why |
+| Call | Time | viva's limit |
 |---|---|---|
-| F1 default `http://127.0.0.1:11434` | yes | Removes a measured 2.03 s per connection; Ollama binds IPv4 by default; `localhost` stays accepted. |
-| F2 `doctor` shows the host's source and times an embedding call | yes | Which layer won was the open question of this phase, and `doctor` could not say. |
-| F3 separate connect and read timeouts | yes | A dead or refused address should fail in seconds. Good practice whatever the cause. |
-| F4 failure message names stage and host | yes | `Session setup failed: timed out` carried no information. |
-| F5 warm the models first | undecided | Depends on §42.10 item 1. |
+| One LLM call (`gemma4:e4b`), nothing loaded | 9.977 s | 120 s |
+| Embedding call (`nomic-embed-text`) with the LLM already loaded | 1.612 s | 60 s |
+
+Afterwards Ollama listed both models as loaded. So H4 is refuted for the LLM
+and for the switch between the two models, as it already was for the embedding
+model alone: loading costs a tenth or less of the limits.
+
+**The log of a failed session** could not be searched, and the reason is in the
+code, not on the machine. The setup failure handler in `Orchestrator.start`
+does three things: stores `str(exc)` in the session row, prints
+`Session setup failed: <message>`, and re-raises. It does not log. The only
+thing recorded anywhere was the text `timed out`: no exception type, no stage
+(the row's status is overwritten with `FAILED`), no elapsed time, no host and no
+traceback. The `ollama` client does not add any of that either, because both
+Ollama clients call it directly and let the `httpx` exception through.
+
+One more piece of evidence from `viva list` timestamps: the failed session
+`840704c61e8e` was created at 09:21:30 UTC and the next run began at 09:23:27,
+117 seconds later, including the time spent editing `.env`. Cloning, analysis
+(which finished) and the failure all fit inside that, which is compatible with
+one 60 s embedding timeout firing and not with a 120 s one.
+
+### Conclusion
+
+- **Measured, and fixable:** `localhost` costs about 2.03 s per new connection
+  on this machine because `::1` is tried first.
+- **Confirmed mechanism:** a Windows-scope `OLLAMA_HOST` is invisible to a
+  process started before it was set, so a missing `.env` line fell back to the
+  default `localhost`, and the first two runs most likely tested the same host.
+- **Not determined:** why a single call exceeded its timeout that morning. No
+  timeout reproduced, and every load and host cost measured is far smaller than
+  the limits. Plausible, unconfirmed: Ollama busy with work left over from the
+  abandoned earlier requests, or memory pressure from another program. The
+  evidence to settle it was never recorded.
+
+The second point is the real defect: a failed setup left nothing to diagnose
+from. The fix therefore improves what is recorded as much as what is configured.
+
+## 42.11 Decisions
+
+| Fix | Decision | What it is |
+|---|---|---|
+| F1 default to `127.0.0.1` | build | The default host and the bind-all rewrite (`0.0.0.0`, `[::]`) become `127.0.0.1` instead of `localhost`; `.env.example` and the README say so. `localhost` stays valid when written explicitly. |
+| F2 `doctor` shows the host's source | build | Print the host viva uses and where it came from, and warn when a process variable overrides a different `.env` value. No extra embedding call: `doctor` stays quick, and the script covers deep checks. |
+| F3 separate connect and read timeouts | build | Connect timeout 10 s (a constant, not a setting); read timeouts unchanged (120 s LLM, 60 s embeddings). A dead address now fails in seconds. |
+| F4 record and explain failures | build | (a) A setup failure is logged with its traceback, the stage it happened in and the elapsed time, to the session log, and the stage goes into the message shown and stored. (b) Both Ollama clients raise `OllamaCallError` naming the host, the model, the operation, whether the connection or the answer timed out, and the limit. |
+| F5 warm the models first | no | Measured loads (10 s and 1.6 s) are far below the limits. |
+
+Not changed: the read timeout values, retries, and anything in the session
+loop. The release is a patch release, v0.8.1: a bug fix and better diagnostics,
+no new behavior in planning or evaluation.
+
+Patches, each with a test that fails first: F4a (log the failure), F3 with F4b
+(timeouts and explained errors), F1 (default host), F2 (`doctor`).
+
+## 42.12 Implementation notes
+
+What was built, so the document matches the code.
+
+- **F4a, logging the failure** (`orchestrator.py`). The handler in `start()` now
+  reads the stage from the session status, which the pipeline sets on entering
+  each stage and which `set_failed` is about to overwrite, then calls
+  `logger.exception("Session %s setup failed during %s after %.1fs", ...)`. The
+  console and web message is `Session setup failed during <stage>: <message>`.
+  The stored `error_message` is `<message> (during <stage>)`, without the
+  prefix, because resuming a failed session already wraps it as "failed before
+  completing setup: <stored text>". Stage words: cloning and sampling, analysis,
+  indexing, planning.
+- **F3 and F4b, the clients** (`ollama_http.py`). `OllamaHttp` builds the one
+  `ollama.Client` and is what `OllamaClient` and `OllamaEmbeddingClient` hold as
+  `_client`. Connect timeout `min(read timeout, 10 s)`; `None` still means no
+  timeout. It raises `OllamaCallError` (a `RuntimeError`, original exception as
+  `__cause__`) for a connect timeout, a read timeout and a refused connection;
+  other errors, such as an HTTP "model not found", pass through unchanged. The
+  read-timeout message points to `scripts/diagnose_ollama_host.py`.
+- **F1, the default** (`config.py`). `DEFAULT_OLLAMA_HOST =
+  "http://127.0.0.1:11434"`. A bind-all value is rewritten to `127.0.0.1`, which
+  supersedes the rewrite to `localhost` described in §27.12. An explicit
+  `localhost` passes through. The diagnostic script reads the same constant.
+- **F2, `doctor`** (`cli.py`, `config.ollama_host_source`). A pure function over
+  an environment mapping and the `.env` file; equal values count as `.env`
+  because python-dotenv has already copied the `.env` value into the environment
+  by then. The override warning is not a failure.
+
+### Still true after this phase
+
+The original `timed out` is not explained and cannot be. What changed is that the
+next one will name its stage, host, call and which timeout fired, in the session
+log as well as on the console.
+
+### Check on a real run
+
+1. `viva doctor` with the variable set in the shell and a different `.env` value
+   shows the warning; with neither shows `(built-in default)`.
+2. A refused host: `$env:OLLAMA_HOST = "http://127.0.0.1:9"` then `viva start`
+   on a small repo. Expect `Session setup failed during analysis: Could not
+   connect to Ollama at http://127.0.0.1:9 (a chat request with model ...)`.
+3. A host that never answers: `$env:OLLAMA_HOST = "http://10.255.255.1:11434"`.
+   Expect failure after about 10 s with "did not accept a connection within 10s".
+4. In both failures, `Select-String -Path logs\*<id>*.log -Pattern "setup failed
+   during"` finds the logged line with a traceback.
+5. A normal session on `viva-cli-test-c` still completes, and `viva doctor`
+   passes.
+
+## 42.13 Found in the first real run of the fixes (2026-12-31)
+
+Run on the machine that failed, from the pushed branch, with the checks listed
+in §42.12.
+
+| Check | Result |
+|---|---|
+| `viva doctor`, `.env` copied from `.env.example`, Windows variable present | printed the host and its source, **and a false warning** (below) |
+| Refused host `http://127.0.0.1:9` | failed in 4.4 s: `Session setup failed during analysis: Could not connect to Ollama at http://127.0.0.1:9 (a chat request with model 'gemma4:e4b')`. **The traceback printed on the console**, twice (below). |
+| Host that never answers `http://10.255.255.1:11434` | failed in 13.3 s of which 10 s was the connect timeout: `Ollama at ... did not accept a connection within 10s (a chat request ...)`; same traceback noise |
+| Normal session on `viva-cli-test-c` | completed; 4 questions asked; plan line `source_files=1 ... items=2`, then 5 after replenishment |
+
+Two defects in the fixes themselves, both repaired in follow-up patches:
+
+- **A false override warning.** `.env` held `http://127.0.0.1:11434` and the
+  Windows variable held `127.0.0.1:11434`, and `doctor` said the `.env` value was
+  ignored. `ollama_host_source` compared strings. It now compares scheme, host
+  and port after parsing (`parse_ollama_host`, now the one reader of host strings,
+  also used by the diagnostic script), so a missing scheme or port, case and a
+  trailing slash are not differences. `localhost` against `127.0.0.1` still is,
+  because the name is what cost two seconds.
+- **Tracebacks on the console.** The failure was logged with `logger.exception`
+  and the console handler printed the whole traceback, with its chained cause,
+  above the one-line message. A record carrying `TRACEBACK_FILE_ONLY` now keeps
+  its traceback in the log files only, through a console formatter that formats a
+  copy of the record; only the setup failure sets it, so no other traceback
+  changes.
+
+Both were missed by the unit tests because the tests asserted what the code
+logged and compared, not what a terminal showed for realistic inputs. The real
+run is what found them.

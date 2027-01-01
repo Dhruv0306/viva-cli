@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import time
 import math
 import uuid
 from pathlib import Path
@@ -30,7 +31,7 @@ from viva.ingest import ingest_repo
 from viva.ingest.clone import CloneError, validate_repo_url
 from viva.llm_client import LLMClient, OllamaClient
 from viva.planning import compute_replenished_plan, rank_pending_items
-from viva.session_logging import session_log_context
+from viva.session_logging import TRACEBACK_FILE_ONLY, session_log_context
 from viva.similarity import find_lexical_duplicate
 from viva.profile import ProjectProfile
 from viva.questiongen import build_coverage_plan, generate_question
@@ -216,6 +217,7 @@ class Orchestrator:
             session_id, repo_url=repo_url, branch=branch,
             session_name=session_name, duration_seconds=duration_seconds,
         )
+        started_at = time.monotonic()
         self.ui.session_started(session_id)
 
         # Phase 30 (docs/system-design/35-phase-30-session-logs-and-duplicate-
@@ -228,13 +230,39 @@ class Orchestrator:
                 )
                 self._run_planning(session_id, profile, effective_duration_minutes)
             except Exception as exc:
-                self.store.set_failed(session_id, str(exc))
-                self.ui.error(f"Session setup failed: {exc}")
+                # Phase 37 (docs/system-design/42-phase-37-ollama-host-
+                # diagnosis-design.md §42.10): this used to store and print
+                # str(exc) and nothing else, so a failed session left only
+                # the text "timed out" -- no exception type, no stage, no
+                # elapsed time. The status still names the stage here,
+                # because set_failed() below is what overwrites it.
+                stage = self._setup_stage(session_id)
+                logger.exception(
+                    "Session %s setup failed during %s after %.1fs",
+                    session_id, stage, time.monotonic() - started_at,
+                    extra={TRACEBACK_FILE_ONLY: True},
+                )
+                self.store.set_failed(session_id, f"{exc} (during {stage})")
+                self.ui.error(f"Session setup failed during {stage}: {exc}")
                 raise
 
             self._run_live_session(session_id, profile, collection_name, duration_seconds,
                                     initial_elapsed_seconds=0.0)
         return session_id
+
+    _SETUP_STAGE_WORDS = {
+        "INGESTING": "cloning and sampling",
+        "ANALYZING": "analysis",
+        "INDEXING": "indexing",
+        "PLANNING": "planning",
+    }
+
+    def _setup_stage(self, session_id: str) -> str:
+        """The stage a setup failure happened in, from the status the
+        pipeline set on entering it."""
+        record = self.store.get_session(session_id)
+        status = record.status if record is not None else ""
+        return self._SETUP_STAGE_WORDS.get(status, "setup")
 
     def _run_setup_pipeline(
         self, session_id: str, repo_url: str, branch: str | None

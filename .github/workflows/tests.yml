@@ -160,10 +160,11 @@ jobs:
         run: cp .env.example .env
 
       - name: Check the resolved docker compose config
-        # The native OLLAMA_HOST=http://localhost:11434 is set in BOTH
-        # the .env copied above and the shell here: compose gives the
-        # shell priority over .env, and the container must get neither
-        # (§27.10). The JSON is piped straight into the checker and never
+        # A native OLLAMA_HOST is set in BOTH the .env copied above
+        # (http://127.0.0.1:11434 since Phase 37) and the shell here
+        # (http://localhost:11434, the older form, so both spellings are
+        # covered): compose gives the shell priority over .env, and the
+        # container must get neither (§27.10). The JSON is piped straight into the checker and never
         # printed, because `docker compose config` shows GITHUB_TOKEN in
         # plain text. `shell: bash` turns on pipefail, so a failing
         # `docker compose config` fails the step instead of being hidden

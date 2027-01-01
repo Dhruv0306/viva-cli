@@ -94,9 +94,9 @@ docker compose logs viva
 box on Docker Desktop (Mac/Windows) and on native Linux
 (`docker-compose.yml`'s `extra_hosts` makes that name resolve there too,
 where it otherwise wouldn't). The `OLLAMA_HOST` in your `.env` is
-ignored by Docker on purpose -- that value (`http://localhost:11434` in
+ignored by Docker on purpose -- that value (`http://127.0.0.1:11434` in
 `.env.example`) is for the native install, and inside a container
-`localhost` is the container itself. If your Ollama listens somewhere
+`127.0.0.1` is the container itself. If your Ollama listens somewhere
 else, set `DOCKER_OLLAMA_HOST` in `.env` before running
 `docker compose up`. Your host's Ollama must accept connections from the
 Docker network, not only from `127.0.0.1` (Ollama's own `OLLAMA_HOST`
@@ -314,7 +314,7 @@ viva questiongen https://github.com/<owner>/<repo> [--branch main]
 
 Early build stage — see [`docs/plan.md`](docs/plan.md) for the phased build plan, starting from a Phase 0 walking skeleton through to polish. Not yet ready for general use.
 
-Phases 0-35 are implemented, currently at **v0.8.0** (see [`CHANGELOG.md`](CHANGELOG.md)):
+Phases 0-35 and 37 are implemented, currently at **v0.8.1** (see [`CHANGELOG.md`](CHANGELOG.md)):
 
 - **Phase 0 — walking skeleton.** `viva demo` (still runnable, see below) proved out the two riskiest assumptions before anything else got built: local-model structured-output reliability, and a timer that excludes LLM latency.
 - **Phase 3 — analyze.** Tree-sitter AST extraction and map-reduce Project Profile generation, with a hierarchical-reduce fallback for repos with many modules. [`08-phase-3-analyzer-design.md`](docs/system-design/08-phase-3-analyzer-design.md)
@@ -349,6 +349,7 @@ Phases 0-35 are implemented, currently at **v0.8.0** (see [`CHANGELOG.md`](CHANG
 - **Phase 33: grammar pack 2.x.** Both the 1.x and 2.x API of `tree-sitter-language-pack` are supported. [`38-...`](docs/system-design/38-phase-33-grammar-pack-2x-compatibility-design.md)
 - **Phase 34: grammar cache volume removed.** The grammars are baked into the Docker image, so the unused cache volume is gone. [`39-...`](docs/system-design/39-phase-34-drop-grammar-cache-volume-design.md)
 - **Phase 35: bounded question plan.** The plan no longer repeats a question the code cannot ask twice: one source file plans five questions instead of ten, `testing_strategy` is planned only when tests exist, and the architecture quota scales with the amount of source. [`40-...`](docs/system-design/40-phase-35-bounded-question-plan-design.md)
+- **Phase 37: Ollama host diagnosis.** A failed session now logs its traceback, stage and elapsed time to its session log (the console shows one line), Ollama failures name the host, the call and which timeout fired, with a separate 10 s connect timeout, the default host is `127.0.0.1` instead of `localhost` (about 2 s saved per connection on Windows), and `viva doctor` says where `OLLAMA_HOST` came from. [`42-...`](docs/system-design/42-phase-37-ollama-host-diagnosis-design.md)
 
 This throwaway `viva demo` harness (from the original walking skeleton,
 docs/plan.md Phase 0) still exercises the two riskiest assumptions

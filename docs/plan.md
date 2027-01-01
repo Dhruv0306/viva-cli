@@ -1105,14 +1105,24 @@ Each phase is independently testable and produces a working, demoable slice.
   design choosing from: default to `127.0.0.1`, `viva doctor` showing the host's
   source and timing a real embedding call, separate connect and read timeouts, a
   clearer failure message, a model warm-up.
-- **Exit criteria:** the cause named with evidence from the machine that failed;
-  a decision on each candidate fix.
-- **Status:** round 1 of findings recorded (design doc 42 §42.9): `localhost` is
+- **Exit criteria:** the cause named with evidence where the evidence exists
+  (the host cost and the hidden variable were; the original timeout was not
+  recorded and stays undetermined); a decision on each candidate fix.
+- **Status:** diagnosis closed (design doc 42 §42.9 to §42.11). `localhost` is
   tried as `::1` first and costs about 2.03 s per new connection on the failing
   machine; no proxy; Windows user and machine variables exist that viva cannot
-  see from an older shell; the embedding model's cold load is about 4 to 7 s. The
-  original `timed out` is not yet explained, so the model-switch run and a failed
-  session's log are still to collect (§42.10). Provisional fix decisions in §42.11.
+  see from an older shell; model loads are 10 s (LLM) and 1.6 s (embeddings),
+  far under the limits. The original `timed out` is not determined, because the
+  failure was never logged. Fix decided: F1 default `127.0.0.1`, F2 `doctor`
+  shows the host's source, F3 separate connect timeout, F4 log and explain
+  failures; no warm-up.
+- **Implemented** in patches 0099 to 0102 (F4a, F3 with F4b, F1, F2), unit-tested,
+  with the failure tests shown failing first. Implementation notes in design doc
+  42 §42.12. The first real run (2026-12-31) passed the refused-host, unreachable-host
+  and normal-session checks and found two defects in the fixes, a false `doctor`
+  override warning and tracebacks on the console, repaired in patches 0104 and
+  0105 (§42.13).
+- **Released** in v0.8.1 (2026-12-31).
 
 ## Backlog (not yet scheduled)
 - **Phase 16 follow-up — validate `MAX_RETRIEVAL_DISTANCE=0.85` against

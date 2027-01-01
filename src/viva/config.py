@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 
 class ConfigError(RuntimeError):
@@ -35,9 +37,17 @@ class ConfigError(RuntimeError):
 # the *server*, where it means "listen on every interface". viva reads the
 # same variable name as the *client* URL, and connecting to 0.0.0.0 works on
 # Linux/macOS (treated as localhost) but fails on Windows. A bind-all host
-# is therefore rewritten to localhost; anything else is left exactly as
+# is therefore rewritten to 127.0.0.1; anything else is left exactly as
 # given. See docs/system-design/27-phase-22-container-resumption-and-
 # planning-split-design.md §27.12.
+#
+# 127.0.0.1 and not `localhost` (Phase 37, docs/system-design/42-phase-37-
+# ollama-host-diagnosis-design.md §42.9): `localhost` resolves to ::1 first on
+# Windows, nothing listens there, and every new connection to the name paid
+# about two seconds for the refusal before IPv4 answered. Ollama binds IPv4 by
+# default, so the address is the safer default. `localhost` still works when
+# written explicitly.
+DEFAULT_OLLAMA_HOST = "http://127.0.0.1:11434"
 _BIND_ALL_HOST = re.compile(
     r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*://)?"
     r"(?P<host>0\.0\.0\.0|\[::\])"
@@ -47,14 +57,88 @@ _BIND_ALL_HOST = re.compile(
 
 def _normalize_ollama_host(value: str) -> str:
     """Return `value` with a bind-all host (0.0.0.0, [::], or a bare ::)
-    replaced by localhost, keeping any scheme, port and path."""
+    replaced by 127.0.0.1, keeping any scheme, port and path."""
     value = value.strip()
     if value == "::":
-        return "localhost"
+        return "127.0.0.1"
     match = _BIND_ALL_HOST.match(value)
     if match is None:
         return value
-    return f"{match.group('scheme') or ''}localhost{match.group('rest')}"
+    return f"{match.group('scheme') or ''}127.0.0.1{match.group('rest')}"
+
+
+_SCHEME = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*)://")
+
+
+def parse_ollama_host(value: str) -> tuple[str, str, int]:
+    """(scheme, host, port) the way the `ollama` client reads a host string: no
+    scheme means http, no port means 11434 (443 for https), a path is ignored
+    and an IPv6 address is written in brackets. The host is lower-cased."""
+    value = value.strip()
+    if not value:
+        raise ValueError("empty host")
+    match = _SCHEME.match(value)
+    scheme = match.group("scheme").lower() if match else "http"
+    rest = value[match.end():] if match else value
+    netloc = rest.split("/", 1)[0]
+    default_port = 443 if scheme == "https" else 11434
+    if netloc.startswith("["):
+        host, _, tail = netloc[1:].partition("]")
+        port = int(tail[1:]) if tail.startswith(":") and tail[1:] else default_port
+    elif netloc.count(":") == 1:
+        host, _, port_text = netloc.partition(":")
+        port = int(port_text) if port_text else default_port
+    else:
+        host, port = netloc, default_port
+    return scheme, host.lower(), port
+
+
+def _same_host(a: str, b: str) -> bool:
+    """True when two OLLAMA_HOST strings name the same scheme, host and port,
+    however they are spelled. `localhost` and `127.0.0.1` stay different."""
+    try:
+        return parse_ollama_host(a) == parse_ollama_host(b)
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True)
+class OllamaHostSource:
+    """Which layer supplied OLLAMA_HOST (Phase 37, docs/system-design/42-
+    phase-37-ollama-host-diagnosis-design.md §42.11, F2)."""
+
+    source: str  # "default", "process environment" or ".env"
+    ignored_dotenv: str | None = None  # a differing .env value the environment overrides
+
+
+def ollama_host_source(
+    environ: Mapping[str, str], env_file: str | None = ".env"
+) -> OllamaHostSource:
+    """Say where the host viva uses came from.
+
+    Precedence is the process environment, then `.env`, then the default,
+    because `load_dotenv` does not override a variable that is already set.
+    `environ` is normally `os.environ` read after `Config.load()`, by which
+    time python-dotenv has copied the `.env` value into it, so equal values
+    mean "`.env`". A Windows user or machine variable only reaches a process
+    started after it was set, which is exactly how a `.env` line can seem to
+    be ignored (§42.9).
+    """
+    dotenv_value = None
+    if env_file and Path(env_file).is_file():
+        dotenv_value = dotenv_values(env_file).get("OLLAMA_HOST")
+    value = environ.get("OLLAMA_HOST")
+    if value is None:
+        return OllamaHostSource("default" if dotenv_value is None else ".env")
+    if dotenv_value is None:
+        return OllamaHostSource("process environment")
+    if value == dotenv_value:
+        return OllamaHostSource(".env")
+    if _same_host(value, dotenv_value):
+        # One host written two ways, e.g. `cp .env.example .env` next to a
+        # Windows variable: the environment still wins, but nothing is lost.
+        return OllamaHostSource("process environment")
+    return OllamaHostSource("process environment", ignored_dotenv=dotenv_value)
 
 
 def _get_positive_int(name: str, default: str) -> int:
@@ -269,7 +353,7 @@ class Config:
 
         embedding_model = os.getenv("EMBEDDING_MODEL", "nomic-embed-text").strip()
         ollama_host = _normalize_ollama_host(
-            os.getenv("OLLAMA_HOST", "http://localhost:11434")
+            os.getenv("OLLAMA_HOST", DEFAULT_OLLAMA_HOST)
         )
 
         temperature_raw = os.getenv("TEMPERATURE", "0.3")

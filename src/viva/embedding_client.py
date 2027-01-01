@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import abc
 
-import ollama
+from viva.ollama_http import OllamaHttp
 
 
 class EmbeddingClient(abc.ABC):
@@ -39,7 +39,7 @@ class EmbeddingClient(abc.ABC):
 class OllamaEmbeddingClient(EmbeddingClient):
     def __init__(self, model: str, host: str, timeout: float | None = 60.0) -> None:
         self._model = model
-        self._client = ollama.Client(host=host, timeout=timeout)
+        self._client = OllamaHttp(host, timeout)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         if not texts:
