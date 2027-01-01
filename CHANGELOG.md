@@ -9,7 +9,7 @@ for general use."
 
 ## [Unreleased]
 
-## [0.8.1] - 2026-12-31
+## [0.8.1] - 2027-01-01
 
 Phase 37: a failed session now leaves evidence, Ollama failures say what failed, and the default host no longer costs two seconds per connection on Windows. See
 [`docs/system-design/42-phase-37-ollama-host-diagnosis-design.md`](docs/system-design/42-phase-37-ollama-host-diagnosis-design.md).
