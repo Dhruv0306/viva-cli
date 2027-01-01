@@ -1083,6 +1083,9 @@ Each phase is independently testable and produces a working, demoable slice.
   the changelog are kept as the record. `scripts/check_docs.py` checks
   relative links and file paths named in the docs, in CI. Docs only.
 - Starts after Phase 35 so the planning page describes the shipped behavior.
+- **Step 1 done:** `scripts/check_docs.py` with an allowlist, a lint-job step and a
+  repository test (patch 0109; notes in design doc 41 §41.4a). Next: the guide
+  pages, then the README, `design.md` and `CONTRIBUTING.md` rewrites.
 - Docs only, so it does not hold up v0.8.0; it ships with the next release.
 - **Exit criteria:** full suite, `ruff` and `mypy` clean; the docs check passes;
   a reader at the target level follows the quick start and the end-to-end page

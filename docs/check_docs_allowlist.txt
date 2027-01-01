@@ -1,0 +1,16 @@
+# References that scripts/check_docs.py is told not to report, each with the
+# reason. One per line: `file :: reference :: reason`. An entry that no longer
+# matches anything is reported, so delete entries when the reason goes away.
+
+# Examples in design documents, about other projects or synthetic repos:
+docs/system-design/04-open-questions.md :: tests/test_options.py :: example test file of the click project used in a worked example
+docs/system-design/04-open-questions.md :: tests/test_context.py :: example test file of the click project used in a worked example
+docs/system-design/09-phase-4-indexing-design.md :: src/payments/handler.py :: illustrative path in a chunking example, not a file of this repository
+docs/system-design/10-phase-5-questiongen-design.md :: src/click/core.py :: a path in the click project, used as a worked example
+docs/system-design/40-phase-35-bounded-question-plan-design.md :: src/hello.py :: the synthetic one-file repo used to reproduce the bug
+
+# Planned, not yet created. Remove these when Phase 36 adds docs/guide/ (its
+# first guide page), at which point the checker will tell you they are stale:
+docs/plan.md :: docs/guide/ :: the reader's guide Phase 36 adds
+docs/system-design/41-phase-36-docs-rewrite-design.md :: docs/guide/ :: the reader's guide Phase 36 adds
+docs/system-design/README.md :: docs/guide/ :: the reader's guide Phase 36 adds
