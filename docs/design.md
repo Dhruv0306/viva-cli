@@ -2,7 +2,8 @@
 
 > This is the canonical, build-facing design. For the full architectural iteration
 > history (why this shape was chosen over two earlier versions), see
-> `docs/system-design-full.md`.
+> the full system-design reference, split into numbered parts, indexed in
+> `docs/system-design/README.md`.
 
 ## 1. Component Diagram
 

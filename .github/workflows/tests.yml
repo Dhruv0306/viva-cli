@@ -45,6 +45,11 @@ jobs:
       - name: mypy
         run: mypy src/viva
 
+      # Broken links and paths in the docs (Phase 36, design doc 41 D5).
+      # Also run as a test (tests/test_check_docs.py), so it fails locally too.
+      - name: docs links and paths
+        run: python scripts/check_docs.py
+
   pytest-py311:
     name: pytest (${{ matrix.os }}, py3.11)
     runs-on: ${{ matrix.os }}
