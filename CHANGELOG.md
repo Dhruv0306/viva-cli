@@ -9,6 +9,18 @@ for general use."
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/check_docs.py`: reports relative Markdown links and backticked
+  `src/`, `tests/`, `scripts/` and `docs/` paths (and `path::Symbol` names) that
+  do not exist, with a reasoned allowlist in `docs/check_docs_allowlist.txt`.
+  Runs in the lint job and in the ordinary test suite. Phase 36.
+
+### Fixed
+
+- `docs/design.md` pointed at a file called `system-design-full.md`, which no
+  longer exists; it now points at `docs/system-design/README.md`.
+
 ## [0.8.1] - 2027-01-01
 
 Phase 37: a failed session now leaves evidence, Ollama failures say what failed, and the default host no longer costs two seconds per connection on Windows. See

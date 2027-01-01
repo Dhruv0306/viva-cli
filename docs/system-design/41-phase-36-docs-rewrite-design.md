@@ -121,6 +121,32 @@ Patch numbers are assigned when each patch is delivered.
 Phase 36 is docs only, so it does not delay the v0.8.0 release of Phase 35;
 its changes ship in the next release.
 
+## 41.4a Implementation notes: the checker (patch 0109)
+
+Measured first, on the existing docs: 14 references across 49 files did not
+resolve. Three were links or paths quoted inside inline code (a README line
+quoted in design doc 23), which is quoted text, so the checker now ignores a link
+inside a code span. One was real, `docs/design.md` pointing at the
+non-existent file `system-design-full.md`, fixed. The rest were worked examples
+about other projects, an elided name (`27-...-design.md`, skipped automatically)
+and `docs/guide/`, which this phase adds.
+
+What it checks, and does not, is in the script's docstring. Three choices worth
+recording:
+
+- **An allowlist with required reasons, and stale entries are errors.**
+  Suppressions rot; an entry that matches nothing fails the run, so the three
+  `docs/guide/` entries must be deleted when the first guide page lands.
+- **It also runs as a test** (`test_the_repositorys_docs_have_no_broken_links_or_paths`),
+  not only as a lint-job step, so a docs mistake fails `pytest` locally, before
+  anyone pushes.
+- **Symbols are matched as whole words in the file**, not resolved through an
+  import. That is enough to catch a renamed or removed function, which is the
+  realistic failure, without parsing Python.
+
+Not done: checking that `#fragment` anchors match a heading. Worth adding if
+broken anchors turn out to be a real problem.
+
 ## 41.5 Exit criteria
 
 - The full suite, `ruff` and `mypy` stay clean (no code changes except D5).
